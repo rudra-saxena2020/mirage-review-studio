@@ -1,0 +1,101 @@
+/** Every ready key writes at once; the cap only bounds one step's simultaneous requests. */
+export const MAX_PARALLEL_WRITING = 24;
+export type PendingRating = { product: string; rating: number };
+export type WritingSlot = { dead: boolean; p?: string; availableAt?: number };
+
+export function coolWritingSlot(slot: WritingSlot, retryAfterMs: number, now = Date.now()) {
+  const delay = Number.isFinite(retryAfterMs) ? Math.max(1000, retryAfterMs) : 60_000;
+  slot.availableAt = now + delay;
+}
+
+export const MAX_STALLED_WRITING_WAVES = 10;
+
+/** Rate-limited waves that wrote nothing count as stalled; any written draft clears the count. */
+export function nextStalledWaves(stalled: number, wrote: boolean, rateLimited: boolean) {
+  if (wrote) return 0;
+  return rateLimited ? stalled + 1 : stalled;
+}
+
+/** Output allowance for one writing request; providers reserve it against the per-minute budget up front. */
+export function writingMaxTokens(count: number) {
+  const reviews = Number.isFinite(count) ? Math.min(8, Math.max(1, Math.trunc(count))) : 8;
+  return 300 + 280 * reviews;
+}
+
+/**
+ * How long a key should rest after a successful request so its per-minute token budget can admit
+ * another one. Providers admit a request only when prompt plus output allowance (`need`) is free;
+ * `remaining` is the provider's figure at admission, before this request's output was counted.
+ */
+export function writingPaceMs(budget: { limit: number; remaining: number; completion: number; need: number }) {
+  const { limit, remaining, completion } = budget;
+  if (![limit, remaining, completion, budget.need].every(Number.isFinite) || limit <= 0 || budget.need <= 0) return 0;
+  const need = Math.min(limit, budget.need);
+  const left = remaining - completion;
+  if (left >= need) return 0;
+  return Math.min(60_000, Math.ceil(((need - left) / limit) * 60_000));
+}
+
+/** Rest a key after a successful request; never shortens a longer cooldown. */
+export function paceWritingSlot(slot: WritingSlot, readyInMs: number, now = Date.now()) {
+  if (!Number.isFinite(readyInMs) || readyInMs <= 0) return;
+  slot.availableAt = Math.max(slot.availableAt ?? 0, now + readyInMs);
+}
+
+/** Wait only when no usable slot remains; never hold the queue indefinitely. */
+export async function waitForWritingSlot(
+  slots: WritingSlot[], stopped: () => boolean, waiting: (seconds: number) => void,
+  sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)), now = Date.now,
+) {
+  const deadline = now() + 90_000;
+  while (!stopped()) {
+    const live = slots.filter(slot => !slot.dead);
+    if (!live.length) return false;
+    const delay = Math.min(...live.map(slot => Math.max(0, (slot.availableAt ?? 0) - now())));
+    if (!delay) return true;
+    if (now() >= deadline) return false;
+    waiting(Math.ceil(delay / 1000));
+    await sleep(Math.min(1000, delay, deadline - now()));
+  }
+  return false;
+}
+
+/** Reserve disjoint work before dispatch; callers checkpoint only after settlement. */
+export function takeWritingWave<S extends WritingSlot>(pending: PendingRating[], slots: S[], turn: number, now = Date.now(), maxBatch = 8) {
+  const live = slots.filter(slot => !slot.dead && (slot.availableAt ?? 0) <= now);
+  const selected: S[] = [];
+  const providers = new Set<string>();
+  let traversed = 0;
+  for (; traversed < live.length && selected.length < Math.min(MAX_PARALLEL_WRITING, pending.length); traversed++) {
+    const slot = live[(turn + traversed) % live.length];
+    if (!slot) continue;
+    // Only Groq organization independence is confirmed. Other providers share one lane.
+    if (slot.p && slot.p !== "groq") {
+      if (providers.has(slot.p)) continue;
+      providers.add(slot.p);
+    }
+    selected.push(slot);
+  }
+  const width = selected.length;
+  const remaining = [...pending];
+  const requests: { slot: S; batch: PendingRating[] }[] = [];
+  if (!width) return { requests, remaining, nextTurn: turn };
+  const batchSize = Math.min(maxBatch, Math.ceil(pending.length / width));
+  for (let lane = 0; lane < width && remaining.length; lane++) {
+    const slot = selected[lane];
+    const first = remaining[0];
+    if (!slot || !first) break;
+    const batch: PendingRating[] = [];
+    for (let i = 0; i < remaining.length && batch.length < batchSize;) {
+      if (remaining[i]?.product === first.product) batch.push(...remaining.splice(i, 1));
+      else i++;
+    }
+    requests.push({ slot, batch });
+  }
+  return { requests, remaining, nextTurn: turn + traversed };
+}
+
+/** Drain every in-flight result, including failures, before progress can be saved. */
+export async function runWritingWave<T, R>(requests: T[], execute: (request: T) => Promise<R>) {
+  return Promise.allSettled(requests.map(async request => execute(request)));
+}

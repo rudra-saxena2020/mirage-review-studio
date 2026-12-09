@@ -1,0 +1,1 @@
+- [Replit runtime setup](runtime-setup.md) — keep Node for app scripts; installing the Bun module can replace Node in the active environment.

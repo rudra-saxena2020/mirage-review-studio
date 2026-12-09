@@ -1,0 +1,52 @@
+- [x] Clarify the writing pause warning: distinguish the bounded key-readiness wait from definite credential/credit/access rejections without implying saved keys are missing; no writing behaviour or credentials changed.
+- [x] Connect a fresh Mirage Shopify Admin connection in this workspace; the app's read-only catalog credential check returned HTTP 200. No store data changed.
+- [x] Correct the zero-drafts saving warning: recovery guidance now distinguishes no output, visible drafts and pending saves; 12 focused tests pass. The original underlying interruption is not established by the screenshot or available logs; no generation behavior changed.
+- [x] Verified 692 December 6 drafts are saved in the 1,459-draft queue session; headings now show the latest save date and original start date in IST. Owner phone/desktop readback and manual/automatic refresh passed, with 21 focused tests; no saved content changed and nothing published.
+- [x] Show real saved background progress and separate Write now / Run in background controls; focused tests and a temporary-owner phone check verified 12 of 40 drafts at 30%, the current product, both run options, no overflow and no page errors. Temporary data was removed; no background job was started.
+- [x] Add saved queue ordering and explicit selection for foreground and background runs; 32 focused tests pass. Owner browser verification preserved reordered jobs and selection after reload, completed only the selected one-draft job while unselected jobs stayed waiting, and confirmed a phone layout without overflow or page errors. Temporary jobs removed; background remains inactive and changes unpublished.
+- [x] Activate and verify private queue processing with the page closed. Published with owner approval; the deployed scheduler completed and saved a background draft, owner UI showed saved progress, and recovery tests passed. The queue then paused on a provider credit error and its schedule deactivated automatically.
+- [x] Cancel background queue resumption at the owner’s request; remove background controls and disable the schedule while preserving saved work.
+- [x] Implement and test durable foreground/background claims, bounded background worker, pause/resume, saved product context, and session CSV readback without publishing; 94 tests pass (7 legacy live tests skipped), transactional Cloud checks pass, and owner browser verification confirms a second claim is denied, checkpoint retry is idempotent, and a saved session CSV downloads with real product IDs and blank purchase/consent facts. Live scheduled execution remains unverified and disabled by the owner's Keep unpublished choice.
+- [x] Fix recurring CSV product-matching timeouts with faster Shopify fallback and automatic file preparation; 22 tests pass. Owner mobile check downloaded 50 rows after a simulated timeout, ignored late responses and saved a product-named CSV with no page errors.
+- [x] Fix stuck CSV preparation on both screens with a 15-second deadline, cancellation, retry and explicit download without matched product IDs; seven focused tests pass. Owner browser verification downloaded 50 saved drafts, ignored late responses and downloaded a product-named CSV on mobile with no page errors.
+- [x] Add direct instructions that prepare editable tags, brief, research priorities and review counts.
+- [x] Fix exhausted-key waiting feedback and cap cumulative automatic research/planning waits at 90 seconds; 23 tests verify fallback, earliest reset, cancellation and writing safeguards. Signed-in real brief preparation succeeded with no page errors; the queue was stopped safely during the initial reproduction check.
+- [x] Switch rate-limited writing to another ready key, prioritizing its pending work; focused tests and an owner browser simulation of a 17-second limit verified switching before cooldown expired and Stop returning a resumable queue. Audited research, planning, extraction and checkpoint paths without rewriting completed records.
+- [x] Fix both CSV download screens with a shared preparation dialog and delayed blob cleanup; owner browser check downloaded 50 saved drafts in the exact 10-column format and a per-product CSV with zero page errors. Twelve related tests pass. Native iOS sharing remains device-unverified.
+- [x] Enable waves of up to four distinct writing keys with Groq priority; 20 focused tests pass. Owner PIN browser check confirmed overlapping real requests, Stop draining the wave and 17 new visible drafts with saved queue progress. Exact Saved drafts readback could not be verified; cross-tab job claims remain separately scoped.
+- [x] Rotate saved keys for research, planning and extraction while retaining sequential writing rotation; 9 focused tests pass, including mocked planning requests and sequential fallback. Live provider quota checks were not performed.
+- [x] Separate new-run results from refreshed saved duplicate-check history and validate candidates before counting them; two real one-draft runs each displayed only one new result despite 105 saved drafts.
+- [x] Persist completed product research and reuse it on later runs and reloads; verified owner research restored after reload and edited priorities triggered zero repeat requests. All 46 tests pass (7 live security tests skipped).
+- [x] Replace sign-in choices with a PIN-only form; 15 tests pass and desktop/mobile browser checks confirm invalid-input rejection, failed-PIN denial and private-access protection. Successful owner login remains blocked by deferred email verification.
+- [x] Add secret-backed owner PIN sign-in and explicit verified-email activation; only PIN login is displayed, and owner identity verification remains required.
+- [x] Verify the instruction-to-queue flow and existing tests.
+- [x] Fix research rate limits and prevent incomplete jobs from being marked finished.
+- [x] Verify paced requests, waiting, and cancellation with tests; confirm real product research opens Notes in the app.
+- [x] Allow any whole draft count from 1 to 1,000 per product in manual settings, direct plans and newly queued jobs, including one-draft jobs; preserve older saved snapshots. Verified one-draft queue save/reload as the owner and 38 tests (7 live security tests skipped); live writing was unavailable because no AI service was configured.
+- [x] Explain secure Shopify product reads and the separate genuine-feedback storefront API without publishing private generated drafts.
+- [x] Review uploaded App Proxy brief and document an existing-app hosting plan, proposed signed endpoints and truthful data boundaries; no Shopify changes made.
+- [ ] Confirm whether the uploaded brief is future reference or a separate genuine-feedback implementation request (public implementation held pending scope answer and genuine source).
+- [x] Restore collection-link fetching for the supplied Polène URL through the authorized read-only Mirage shop connection; the signed-in test owner loaded 374 products with no page errors, and temporary access was removed.
+
+- [x] Remove Judge.me app code and connection checks; no workspace connection or configured Judge.me secrets exist. Retained Shopify-only product matching and the requested CSV format; 13 related tests pass. Owner-session UI check was unavailable because the requesting account has no matching app login.
+- [x] Match private CSV exports to the uploaded offline-reviews-sample.csv format without sending generated drafts to Judge.me; all 12 related tests pass, and purchase evidence and consent remain blank.
+
+## Custom customer review engine
+- [x] Complete a read-only public Shopify audit and prepare the staged implementation plan.
+- [x] Finish the read-only desktop/mobile storefront baseline and inspect existing design references.
+- [x] Inspect the exact supplied review screenshot and record its styling without changing the specification's one-review-per-row layout.
+- [x] Document the switch from historical review import to generated content and its truthful-labeling requirements.
+- [x] Prepare the revised implementation plan for review with the confirmed private-drafts destination; no generated content goes to Shopify.
+- [x] Obtain approval of the revised private-drafts plan before enabling storage or implementing management.
+- [x] Enable Lovable Cloud for private draft storage and sign-in.
+- [x] Record the supplied original Shopify shop domain for later approved integration.
+- [x] Establish exclusive draft access for the designated owner; the existing verified owner session opened the workspace and library during background-queue verification, with no changes to sign-in or roles.
+- [ ] Set up secure Shopify Admin API credentials (token form declined; original shop domain supplied; waiting for secure authorization).
+- [ ] Complete the theme audit and establish duplicate-theme integration points (theme export deferred by user; waiting for Shopify API access).
+- [x] Implement and test private generated-draft persistence and saved queue progress; no historical migration was performed.
+- [x] Add the private draft library, editing, deletion and provenance-labeled Excel exports.
+- [x] Verify real generation, saved queue/reload, edits, search, deletion, export, cancellation and desktop/mobile layouts with a temporary test owner; remove its data and access afterwards.
+- [x] Run 24 tests, including live anonymous-read denial, ownership isolation, immutable queue settings, provenance constraints and idempotent checkpoints; Cloud linter passes.
+- [ ] Publish private app changes after verified owner access and production approval (not published in this phase).
+- [ ] Implement signed customer-review read APIs and lightweight theme blocks only if genuine customer feedback is supplied and separately approved (no authentic source supplied; generated drafts are private).
+- [ ] Perform future Shopify duplicate-theme/performance QA only after a separately approved genuine-feedback integration (waiting for authentic source, theme export and secure API access).

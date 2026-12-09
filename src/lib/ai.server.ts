@@ -1,0 +1,98 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '@/integrations/supabase/types';
+import { PROVIDERS, type ProviderId } from './ai-providers';
+import { retryDelay } from './request-retry';
+import { createKeyRotation } from './key-rotation';
+import { writingPaceMs } from './writing-wave';
+import { productResearchKey } from './generation-state';
+import { loadSavedKeys, savedKeysFor } from './saved-keys.server';
+
+export { loadSavedKeys };
+
+/** Backend-secret keys first, then keys added from the Keys page; await loadSavedKeys() before reading positions. */
+export const keysFor = (p: ProviderId) => [...new Set([...(process.env[PROVIDERS[p].env] ?? "").split(",").map((k) => k.trim()).filter(Boolean), ...savedKeysFor(p)])];
+export const rotatingOrder = createKeyRotation();
+export const providerOrder = (Object.keys(PROVIDERS) as ProviderId[]).sort((a, b) => Number(b === "groq") - Number(a === "groq"));
+
+export async function chat(provider: ProviderId, keyIndex: number, model: string, prompt: string, maxTokens = 3000, background = false) {
+  const p = PROVIDERS[provider];
+  await loadSavedKeys();
+  const keys = keysFor(provider);
+  const key = keys[keyIndex % Math.max(1, keys.length)];
+  if (!key) return { ok: false as const, error: `${p.label}: no key saved` };
+  try {
+    const res = await fetch(p.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      // Groq's reasoning model otherwise spends most of a key's per-minute budget thinking, sometimes leaving no answer.
+      body: JSON.stringify({ model: model || p.model, temperature: 1, max_tokens: maxTokens, ...(provider === "groq" ? { reasoning_effort: "low" } : {}), messages: [
+        { role: "system", content: "You write authentic, varied customer reviews and follow instructions exactly. Reply ONLY with a JSON array." },
+        { role: "user", content: prompt },
+      ] }),
+      ...(background ? {} : { signal: AbortSignal.timeout(90_000) }),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      if (res.status === 429) return { ok: false as const, error: "This key is rate-limited.", retryAfterMs: retryDelay(res.headers, text) };
+      return { ok: false as const, error: `${p.label} key ${keyIndex + 1} → ${res.status}: request unavailable`, status: res.status };
+    }
+    const j = JSON.parse(text) as { usage?: { completion_tokens?: number; prompt_tokens?: number }; choices?: { message?: { content?: string; refusal?: string }; finish_reason?: string }[] };
+    if (j.choices?.[0]?.message?.refusal || j.choices?.[0]?.finish_reason === 'content_filter') return { ok: false as const, error: 'The provider declined this content.', refusal: true };
+    const readyInMs = writingPaceMs({
+      limit: Number(res.headers.get("x-ratelimit-limit-tokens")), remaining: Number(res.headers.get("x-ratelimit-remaining-tokens")),
+      completion: Number(j.usage?.completion_tokens), need: Number(j.usage?.prompt_tokens) + maxTokens,
+    });
+    return { ok: true as const, content: String(j.choices?.[0]?.message?.content ?? ""), readyInMs };
+  } catch (e) {
+    return { ok: false as const, error: `${p.label}: ${e instanceof Error ? e.message : "request failed"}`, unknown: true };
+  }
+}
+
+export async function anyChat(prompt: string, background = false) {
+  let rateLimit: { ok: false; error: string; retryAfterMs: number } | undefined;
+  await loadSavedKeys();
+  for (const p of providerOrder) {
+    for (const i of rotatingOrder(p, keysFor(p).length)) {
+      const r = await chat(p, i, PROVIDERS[p].model, prompt, 3000, background);
+      if (r.ok && r.content.trim()) return r;
+      // A definite key rejection (no credits, no access) falls through to the next key; only uncertain outcomes stop.
+      if (background && !r.ok && ("unknown" in r || "refusal" in r)) return r;
+      if (!r.ok && r.retryAfterMs && (!rateLimit || r.retryAfterMs < rateLimit.retryAfterMs)) {
+        rateLimit = { ok: false, error: "All available keys are rate-limited. Try again later; your completed drafts and queued work are kept.", retryAfterMs: r.retryAfterMs };
+      }
+    }
+  }
+  return rateLimit ?? { ok: false as const, error: "Rudra is unavailable. Please check the saved service credits or try again later." };
+}
+
+export async function researchInternal(data: { name: string; brand: string; info: string; instructions?: string }, db: SupabaseClient<Database>, userId: string, background = false) {
+    const productKey = productResearchKey(data.name, data.brand);
+    const { data: saved, error: readError } = await db.from('private_product_research')
+      .select('dossier').eq('user_id', userId).eq('product_key', productKey).maybeSingle();
+    if (readError) return { ok: false as const, error: "Your saved product research could not be opened. Please try again." };
+    if (saved) return { ok: true as const, dossier: saved.dossier, readyInMs: 0 };
+    const prompt = `Research this luxury product so it can be described accurately in customer reviews.
+Product: ${data.brand ? data.brand + " " : ""}${data.name}
+Store description (may be empty): ${data.info || "—"}
+Research priorities: ${data.instructions || "Materials, size, practical details and fit."}
+Return ONLY a JSON array with ONE object: [{"summary":"1 sentence what it is","materials":"...","size_fit":"...","details":["5-7 concrete details: hardware, closure, colours, logo, lining, comfort, capacity"],"praise":["3 things owners love"],"gripes":["3 realistic minor complaints"]}]
+Be specific and factual; if unsure, describe what is typical for this model.`;
+    const result = await anyChat(prompt, background);
+    if (!result.ok) return result;
+    const out = result.content;
+    const m = out.match(/\[[\s\S]*\]|\{[\s\S]*\}/);
+    let dossier: string;
+    try {
+      const v = JSON.parse(m?.[0] ?? "") as { summary?: string; materials?: string; size_fit?: string; details?: string[]; praise?: string[]; gripes?: string[] } | { summary?: string; materials?: string; size_fit?: string; details?: string[]; praise?: string[]; gripes?: string[] }[];
+      const o = Array.isArray(v) ? v[0] : v;
+      if (!o) throw new Error("Empty research");
+      const lines = [o.summary, o.materials && `Materials: ${o.materials}`, o.size_fit && `Size/fit: ${o.size_fit}`, o.details?.length && `Details: ${o.details.join("; ")}`, o.praise?.length && `Owners love: ${o.praise.join("; ")}`, o.gripes?.length && `Minor gripes: ${o.gripes.join("; ")}`].filter(Boolean);
+      dossier = lines.join("\n");
+    } catch { dossier = out.slice(0, 1500); }
+    if (!dossier.trim()) return { ok: false as const, error: "Rudra returned empty research. Please retry this product." };
+    const { error: saveError } = await db.from('private_product_research').upsert({
+      user_id: userId, product_key: productKey, product_name: data.name, dossier,
+    }, { onConflict: 'user_id,product_key', ignoreDuplicates: true });
+    if (saveError) return { ok: false as const, error: "Product research could not be saved. Please try again." };
+    return { ok: true as const, dossier, readyInMs: result.readyInMs };
+}

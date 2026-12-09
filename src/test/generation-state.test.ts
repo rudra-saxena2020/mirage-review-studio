@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { acceptDraft, newGenerationRun, productResearchKey, reuseProductResearch } from '@/lib/generation-state';
+
+const draft = { id: '821226f0-38bc-4a55-b3b3-cda0788a8001', product: 'Le Bambino', brand: 'Jacquemus', rating: 5, heading: 'Compact companion', review: 'The small bag comfortably holds my essentials for a dinner out.', name: 'Customer', model: 'test' };
+
+describe('new writing results', () => {
+  it('keeps 104 saved drafts out of the output when one new draft is written', () => {
+    const history = Array.from({ length: 104 }, (_, i) => ({ ...draft, id: String(i) }));
+    const run = newGenerationRun(history);
+    run.results.push({ ...draft, id: 'new' });
+    expect(run.results).toHaveLength(1);
+    expect(run.results[0]?.id).toBe('new');
+    expect(run.duplicatePool).toHaveLength(104);
+  });
+  it('uses refreshed edits and deletions rather than stale copies from the previous run', () => {
+    const edited = { ...draft, review: 'Updated notes about the clasp and the lining.' };
+    const run = newGenerationRun([edited]);
+    expect(run.duplicatePool[0]?.review).toBe(edited.review);
+    expect(newGenerationRun([]).duplicatePool).toEqual([]);
+    expect(run.results).toEqual([]);
+  });
+  it('rejects an already written draft even when its heading differs', () => {
+    expect(acceptDraft({ ...draft, heading: 'Another title' }, [draft])).toBeNull();
+  });
+  it('does not count invalid candidates or consume their pending rating', () => {
+    for (const review of ['   ', 'x'.repeat(12001)]) {
+      const pending = [5];
+      const accepted = acceptDraft({ ...draft, review }, []);
+      if (accepted) pending.splice(0, 1);
+      expect(accepted).toBeNull();
+      expect(pending).toEqual([5]);
+    }
+  });
+});
+
+describe('completed product research', () => {
+  it('reuses notes for the same product after restoring a different product list', () => {
+    const key = productResearchKey('Le Bambino', 'Jacquemus');
+    const restored = reuseProductResearch([{ name: 'Jacquemus Le Bambino', info: '' }], '', { [key]: 'Saved product details' });
+    expect(restored[0]).toMatchObject({ dossier: 'Saved product details', state: 'done' });
+  });
+  it('does not reuse notes for another product or brand', () => {
+    const restored = reuseProductResearch([{ name: 'Le Bambino' }], 'Other brand', { [productResearchKey('Le Bambino', 'Jacquemus')]: 'Saved notes' });
+    expect(restored[0]).not.toHaveProperty('dossier');
+  });
+});
