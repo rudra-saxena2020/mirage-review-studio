@@ -9,6 +9,7 @@ import { useOwnerSession } from '@/components/owner-session';
 import { isLoginPin } from '@/lib/owner-identity';
 import { signInOwnerPin } from '@/lib/owner-login';
 import { activateOwnerPin } from '@/lib/owner-pin.functions';
+import { oauthReturnPath } from '@/lib/oauth-return-path';
 
 export const Route = createFileRoute('/auth')({ head: () => ({ meta: [
   { title: 'Owner PIN Login — Mirage Review Atelier' },
@@ -16,7 +17,8 @@ export const Route = createFileRoute('/auth')({ head: () => ({ meta: [
   { property: 'og:title', content: 'Owner PIN Login — Mirage Review Atelier' },
   { property: 'og:description', content: 'Private Mirage draft writing with verified owner PIN access.' },
   { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' },
-] }), component: Auth });
+] }), validateSearch: (search: Record<string, unknown>): { next?: string } =>
+  typeof search['next'] === 'string' ? { next: search['next'] } : {}, component: Auth });
 function Auth() {
   const { status, refresh } = useOwnerSession();
   const navigate = useNavigate();
@@ -25,7 +27,13 @@ function Auth() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const enablePin = useServerFn(activateOwnerPin);
-  useEffect(() => { if (status === 'owner') void navigate({ to: '/' }); }, [status, navigate]);
+  const search = Route.useSearch();
+  const target = oauthReturnPath(search.next);
+  useEffect(() => {
+    if (status !== 'owner') return;
+    if (target === '/') void navigate({ to: '/' });
+    else window.location.assign(target);
+  }, [status, navigate, target]);
   async function submit(e: FormEvent) {
     e.preventDefault(); setBusy(true); setNote('');
     try {

@@ -1,5 +1,7 @@
 # Private queue execution
 
+- Agent-facing tools live in `src/lib/mcp/`: one `defineTool` per file, registered by `defineMcp` in `src/lib/mcp/index.ts`. Every tool authorizes with `requireOwnerClient` and reads or writes through the caller-scoped client, so the caller's own identity and row-level security decide access; generated `src/routes/mcp.ts` and the `.well-known` metadata route stay untouched.
+
 - Share provider definitions and draft prompts between foreground and background processing; reusable provider/research implementations live in server-only helpers so credential access never enters browser code.
 - Every queue runner acquires an owner-wide exclusive claim, uses saved progress returned by that claim, and checkpoints with its token and revision; this prevents concurrent tabs or callbacks overwriting newer work.
 - Background callbacks process only one research item or one settled writing wave, persist key cooldowns, and atomically commit accepted drafts and remaining ratings; bounded invocations do not depend on open pages.

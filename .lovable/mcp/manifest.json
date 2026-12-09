@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "sdk_version": "3.6.3",
+  "path": "/mcp",
+  "auth": {
+    "type": "oauth",
+    "issuer": "https://qgmcsjbfvpgktvkfsqxz.supabase.co/auth/v1",
+    "require_oauth_client_claim": true,
+    "accepted_audiences": [
+      "authenticated"
+    ]
+  },
+  "mcp": {
+    "server": {
+      "name": "remix-of-atelier-review-studio",
+      "version": "0.1.0",
+      "title": "Remix of Atelier Review Studio"
+    },
+    "tools": [
+      {
+        "name": "list_products",
+        "title": "List store products",
+        "description": "List the saved Mirage store products (title and handle) so review drafts can be written for real products.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "search": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "description": "Optional case-insensitive title fragment."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_drafts",
+        "title": "List saved drafts",
+        "description": "Read the owner's private saved review drafts, newest first, 25 per page. Use it to see what already exists before writing more.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "search": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "description": "Text to look for in draft body, heading or name."
+            },
+            "product": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "description": "Draft product name fragment."
+            },
+            "rating": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 5,
+              "default": 0,
+              "description": "Star filter; 0 means no filter."
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "description": "Zero-based page number."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "save_drafts",
+        "title": "Save review drafts",
+        "description": "Save AI-written review drafts into the owner's private draft library. Every draft is stored as a private AI-generated draft, never as a customer testimonial.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "drafts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "product": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Product the draft is for."
+                  },
+                  "review": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 12000,
+                    "description": "The draft review text."
+                  },
+                  "rating": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 5,
+                    "description": "Star rating, whole or half star."
+                  },
+                  "heading": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "default": "",
+                    "description": "Short draft headline."
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "default": "",
+                    "description": "Draft name shown in the library."
+                  },
+                  "brand": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "default": "",
+                    "description": "Brand name."
+                  }
+                },
+                "required": [
+                  "product",
+                  "review",
+                  "rating"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 100,
+              "description": "Drafts to save, up to 100 in one call."
+            }
+          },
+          "required": [
+            "drafts"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      }
+    ]
+  }
+}
