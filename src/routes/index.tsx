@@ -22,7 +22,7 @@ import { CsvDownload } from "@/components/csv-download";
 import { normalizeReviewCount, reviewCountSchema } from "@/lib/direct-brief";
 import { supabase } from "@/integrations/supabase/client";
 import { acceptDraft, newGenerationRun, productResearchKey, reuseProductResearch } from "@/lib/generation-state";
-import { coolWritingSlot, MAX_STALLED_WRITING_WAVES, nextStalledWaves, paceWritingSlot, runWritingWave, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
+import { coolWritingSlot, MAX_STALLED_WRITING_WAVES, nextStalledWaves, nextWritingFailures, paceWritingSlot, runWritingWave, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
 import { buildPrompt, parseDraftOutput as parse, hasBanned } from '@/lib/draft-writing';
 
 export const Route = createFileRoute("/")({
@@ -341,7 +341,7 @@ function Atelier() {
       });
       const newDrafts: Review[] = [];
       const retryFirst: typeof pending = [];
-      let halted = false, rateLimited = false;
+      let halted = false, rateLimited = false, failedBatches = 0;
       // Merge synchronously against one duplicate pool, then checkpoint the whole wave.
       for (let index = 0; index < wave.requests.length; index++) {
         const request = wave.requests[index];
@@ -355,7 +355,7 @@ function Atelier() {
             coolWritingSlot(s, r.retryAfterMs);
             rateLimited = true;
           }
-          else if (/→ 40[1-4]/.test(r.error)) { pending.push(...batch); s.dead = true; fails++; }
+          else if (/→ 40[1-4]/.test(r.error)) { pending.push(...batch); s.dead = true; failedBatches++; }
           else { pending.push(...batch); setNote(r.error); halted = true; }
           continue;
         }
@@ -374,10 +374,11 @@ function Atelier() {
           written++;
         }
         pending.push(...left);
-        if (left.length === batch.length) fails++;
+        if (left.length === batch.length) failedBatches++;
       }
       // Rate-limited work is resumed first by the next ready key, preserving each rating once.
       pending.unshift(...retryFirst);
+      fails = nextWritingFailures(fails, failedBatches, newDrafts.length > 0);
       stalled = nextStalledWaves(stalled, newDrafts.length > 0, rateLimited);
       if (stalled >= MAX_STALLED_WRITING_WAVES && !halted) {
         setNote("Every key stayed at its request limit for several minutes. Your progress is saved; resume the queue later.");

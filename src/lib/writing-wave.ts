@@ -16,6 +16,11 @@ export function nextStalledWaves(stalled: number, wrote: boolean, rateLimited: b
   return rateLimited ? stalled + 1 : stalled;
 }
 
+/** Empty responses stop a run only after consecutive failures; progress clears earlier failures. */
+export function nextWritingFailures(current: number, failedBatches: number, wrote: boolean) {
+  return wrote ? 0 : current + failedBatches;
+}
+
 /** Output allowance for one writing request; providers reserve it against the per-minute budget up front. */
 export function writingMaxTokens(count: number) {
   const reviews = Number.isFinite(count) ? Math.min(8, Math.max(1, Math.trunc(count))) : 8;

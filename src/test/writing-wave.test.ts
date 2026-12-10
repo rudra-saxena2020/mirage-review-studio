@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coolWritingSlot, MAX_PARALLEL_WRITING, MAX_STALLED_WRITING_WAVES, nextStalledWaves, paceWritingSlot, writingMaxTokens, writingPaceMs, runWritingWave, takeWritingWave, waitForWritingSlot, type WritingSlot } from "@/lib/writing-wave";
+import { coolWritingSlot, MAX_PARALLEL_WRITING, MAX_STALLED_WRITING_WAVES, nextStalledWaves, nextWritingFailures, paceWritingSlot, writingMaxTokens, writingPaceMs, runWritingWave, takeWritingWave, waitForWritingSlot, type WritingSlot } from "@/lib/writing-wave";
 
 const slots = Array.from({ length: 6 }, (_, id) => ({ id, dead: false }));
 const ratings = (count: number) => Array.from({ length: count }, (_, id) => ({ product: `Product ${id % 2}`, rating: 5 }));
@@ -27,6 +27,14 @@ describe("parallel writing waves", () => {
     expect(nextStalledWaves(stalled, true, true)).toBe(0);
     expect(nextStalledWaves(stalled, false, false)).toBe(stalled);
     expect(nextStalledWaves(stalled, false, true)).toBe(MAX_STALLED_WRITING_WAVES);
+  });
+  it("continues a large run after earlier empty batches whenever new drafts are written", () => {
+    expect(nextWritingFailures(79, 1, true)).toBe(0);
+    expect(nextWritingFailures(0, 1, true)).toBe(0);
+  });
+  it("stops after 80 consecutive empty or rejected batches with no new drafts", () => {
+    expect(nextWritingFailures(79, 1, false)).toBe(80);
+    expect(nextWritingFailures(40, 20, false)).toBe(60);
   });
   it("reserves less output allowance for smaller batches", () => {
     expect(writingMaxTokens(1)).toBe(580);
