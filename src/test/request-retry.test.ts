@@ -34,26 +34,26 @@ describe("rate-limit recovery", () => {
     await withRateLimitRetry(async () => { calls++; return { ok: false, error: "limit", retryAfterMs: 1000 }; }, () => false, () => {}, async () => {});
     expect(calls).toBe(4);
   });
-  it("caps the total automatic wait at 90 seconds without retrying a key early", async () => {
+  it("caps the total automatic wait at 15 minutes without retrying a key early", async () => {
     let elapsed = 0;
     let calls = 0;
     const result = await withRateLimitRetry(async () => {
       calls++;
-      return { ok: false, error: "limit", retryAfterMs: 120000 };
+      return { ok: false, error: "limit", retryAfterMs: 20 * 60_000 };
     }, () => false, () => {}, async ms => { elapsed += ms; });
-    expect(elapsed).toBe(90000);
+    expect(elapsed).toBe(15 * 60_000);
     expect(calls).toBe(1);
     expect(result.ok).toBe(false);
     expect("retryAfterMs" in result).toBe(false);
   });
-  it("shares the 90-second wait budget across repeated rejections", async () => {
+  it("waits out each cooldown longer than 90 seconds in total before giving up", async () => {
     let elapsed = 0;
     let calls = 0;
     await withRateLimitRetry(async () => {
       calls++;
       return { ok: false, error: "limit", retryAfterMs: 60000 };
     }, () => false, () => {}, async ms => { elapsed += ms; });
-    expect(elapsed).toBe(90000);
-    expect(calls).toBe(2);
+    expect(elapsed).toBe(180000);
+    expect(calls).toBe(4);
   });
 });

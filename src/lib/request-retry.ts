@@ -7,7 +7,8 @@ export async function withRateLimitRetry<T extends { ok: boolean }>(
   waiting: (seconds: number) => void,
   sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
 ): Promise<T | RetryFailure> {
-  let waitBudget = 90_000;
+  // Matches the writer's longest key wait so research keeps going through cooldowns.
+  let waitBudget = 15 * 60_000;
   const exhausted = (): RetryFailure => ({ ok: false, error: "All available keys are rate-limited. Try again later; your completed drafts and queued work are kept." });
   for (let attempt = 0; attempt <= 3; attempt++) {
     if (stopped()) return { ok: false, error: "Stopped." };
