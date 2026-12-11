@@ -10,7 +10,7 @@ import { loadSavedKeys, savedKeysFor } from './saved-keys.server';
 export { loadSavedKeys };
 
 /** Backend-secret keys first, then keys added from the Keys page; await loadSavedKeys() before reading positions. */
-export const keysFor = (p: ProviderId) => [...new Set([...(process.env[PROVIDERS[p].env] ?? "").split(",").map((k) => k.trim()).filter(Boolean), ...savedKeysFor(p)])];
+export const keysFor = (p: ProviderId) => [...new Set([...(process.env[PROVIDERS[p].env] ?? "").split(/[\s,;]+/).map((k) => k.trim().replace(/^["']|["']$/g, "")).filter(Boolean), ...savedKeysFor(p)])];
 export const rotatingOrder = createKeyRotation();
 export const providerOrder = (Object.keys(PROVIDERS) as ProviderId[]).sort((a, b) => Number(b === "groq") - Number(a === "groq"));
 
