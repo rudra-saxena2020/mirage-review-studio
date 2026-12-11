@@ -323,9 +323,9 @@ function Atelier() {
     while (pending.length && !stop.current && fails < 80) {
       const wave = takeWritingWave(pending, slots, turn);
       if (!wave.requests.length) {
-        const readySlot = await waitForWritingSlot(slots, () => stop.current, seconds => setProgress(`Rudra is pacing requests to stay within each key's per-minute limit (${seconds}s)`));
+        const readySlot = await waitForWritingSlot(slots, () => stop.current, seconds => setProgress(`Every key is at its limit — Rudra resumes automatically in ${seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`}`));
         if (!readySlot) {
-          if (!stop.current) setNote("Writing paused after waiting up to 90 seconds for an existing key to become ready. This does not mean your saved keys are missing. Your progress is saved; no retry is running.");
+          if (!stop.current) setNote("Writing paused after waiting 15 minutes for a key to become ready — your keys have likely used their daily allowance. Your progress is saved; resume later or add keys from more accounts.");
           break;
         }
         continue;

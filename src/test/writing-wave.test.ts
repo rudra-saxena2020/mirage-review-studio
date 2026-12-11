@@ -68,10 +68,13 @@ describe("parallel writing waves", () => {
     let stopped = false;
     expect(await waitForWritingSlot([{ dead: false, availableAt: 20000 }], () => stopped, () => {}, async () => { stopped = true; }, () => now)).toBe(false);
   });
-  it("bounds cooling waits at 90 seconds and handles exhausted keys", async () => {
+  it("keeps waiting past 90 seconds for a key that resets, but bounds waits at 15 minutes", async () => {
     let now = 0;
-    expect(await waitForWritingSlot([{ dead: false, availableAt: 200000 }], () => false, () => {}, async ms => { now += ms; }, () => now)).toBe(false);
-    expect(now).toBe(90000);
+    expect(await waitForWritingSlot([{ dead: false, availableAt: 200000 }], () => false, () => {}, async ms => { now += ms; }, () => now)).toBe(true);
+    expect(now).toBe(200000);
+    now = 0;
+    expect(await waitForWritingSlot([{ dead: false, availableAt: 20 * 60_000 }], () => false, () => {}, async ms => { now += ms; }, () => now)).toBe(false);
+    expect(now).toBe(15 * 60_000);
     expect(await waitForWritingSlot([{ dead: true }], () => false, () => {})).toBe(false);
   });
   it("does not assume independent quotas for other providers", () => {

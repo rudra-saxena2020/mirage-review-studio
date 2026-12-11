@@ -36,6 +36,7 @@ export function retryDelay(headers: Headers, message: string, now = Date.now()):
     const date = Date.parse(value);
     if (Number.isFinite(date)) return Math.max(1000, date - now);
   }
-  const duration = message.match(/try again in\s+(?:(\d+(?:\.\d+)?)m)?\s*(?:(\d+(?:\.\d+)?)s)?/i);
-  return Math.max(1000, duration ? (Number(duration[1] || 0) * 60 + Number(duration[2] || 0)) * 1000 : 60_000);
+  const duration = message.match(/try again in\s+(?:(\d+(?:\.\d+)?)h)?\s*(?:(\d+(?:\.\d+)?)m(?!s))?\s*(?:(\d+(?:\.\d+)?)s)?/i);
+  const seconds = duration ? Number(duration[1] || 0) * 3600 + Number(duration[2] || 0) * 60 + Number(duration[3] || 0) : 0;
+  return Math.max(1000, seconds ? seconds * 1000 : 60_000);
 }
