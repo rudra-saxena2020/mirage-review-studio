@@ -1,3 +1,4 @@
+- [x] Re-create the Mirage Shopify Admin connection in the new workspace; connector udc_mirage_shopify_admin linked, and the app's gateway read path returned HTTP 200 for shop and product data. No store data changed.
 - [x] Clarify the writing pause warning: distinguish the bounded key-readiness wait from definite credential/credit/access rejections without implying saved keys are missing; no writing behaviour or credentials changed.
 - [x] Connect a fresh Mirage Shopify Admin connection in this workspace; the app's read-only catalog credential check returned HTTP 200. No store data changed.
 - [x] Correct the zero-drafts saving warning: recovery guidance now distinguishes no output, visible drafts and pending saves; 12 focused tests pass. The original underlying interruption is not established by the screenshot or available logs; no generation behavior changed.
