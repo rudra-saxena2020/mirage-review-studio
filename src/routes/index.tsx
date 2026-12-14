@@ -24,6 +24,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { acceptDraft, newGenerationRun, productResearchKey, reuseProductResearch } from "@/lib/generation-state";
 import { coolWritingSlot, MAX_STALLED_WRITING_WAVES, nextStalledWaves, nextWritingFailures, paceWritingSlot, runWritingWave, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
 import { buildPrompt, parseDraftOutput as parse, hasBanned } from '@/lib/draft-writing';
+import { providerModels } from '@/lib/ai-providers';
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -306,7 +307,7 @@ function Atelier() {
     // The key count can still be loading when the queue is started straight after opening the page.
     const counts = keyCounts ?? await getKeyCounts().catch(() => null);
     if (counts && !keyCounts) setKeyCounts(counts);
-    const slots = [...ids].sort((a, b) => Number(b === "groq") - Number(a === "groq")).flatMap((p) => Array.from({ length: counts?.[p] ?? 0 }, (_, keyIndex) => ({ p, keyIndex, dead: false, availableAt: 0 })));
+    const slots = [...ids].sort((a, b) => Number(b === "groq") - Number(a === "groq")).flatMap((p) => providerModels(p).flatMap((model) => Array.from({ length: counts?.[p] ?? 0 }, (_, keyIndex) => ({ p, keyIndex, model, dead: false, availableAt: 0 }))));
     if (!slots.length) { setNote("Rudra isn't set up yet."); return false; }
     await createJob({ data: job });
     const claimed = await claimJob({ data: job.id });
@@ -337,7 +338,7 @@ function Atelier() {
         if (!product) return { ok: false as const, error: "No product selected." };
         const context = job.productContext?.find((x) => x.name === product);
         const prod = { name: product, info: context?.info ?? '', dossier: researchRef.current[productResearchKey(product, job.brand)] ?? '' };
-        return callModel({ data: { provider: s.p, keyIndex: s.keyIndex, model: PROVIDERS[s.p].model, count: batch.length, prompt: buildPrompt(job.brand, prod, batch.map((b) => b.rating), accepted.map((a) => a.heading).filter(Boolean), job.req, job.st, job.tags, job.banned ?? []) } }).catch(() => ({ ok: false as const, error: "Rudra couldn't complete this request. Your progress has been kept." }));
+        return callModel({ data: { provider: s.p, keyIndex: s.keyIndex, model: s.model, count: batch.length, prompt: buildPrompt(job.brand, prod, batch.map((b) => b.rating), accepted.map((a) => a.heading).filter(Boolean), job.req, job.st, job.tags, job.banned ?? []) } }).catch(() => ({ ok: false as const, error: "Rudra couldn't complete this request. Your progress has been kept." }));
       });
       const newDrafts: Review[] = [];
       const retryFirst: typeof pending = [];
