@@ -1,24 +1,39 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { takeWritingWave } from '@/lib/writing-wave';
+import { sideWriterShouldStart, takeSideBatch, takeWritingWave } from '@/lib/writing-wave';
 
 vi.mock('@/lib/saved-keys.server', () => ({ loadSavedKeys: async () => {}, savedKeysFor: () => [] }));
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe('private VPS writer', () => {
-  it('keeps fast writers moving and uses one VPS lane to fill their cooldowns', () => {
+  it('never puts the VPS in a wave, so fast writers are not held by its long job', () => {
     const pending = Array.from({ length: 40 }, () => ({ product: 'Sample', rating: 5 }));
-    const slots = [{ p: 'vps', dead: false }, { p: 'vps', dead: false }, { p: 'groq', dead: false, availableAt: 0 }];
+    const slots = [{ p: 'vps', dead: false }, { p: 'groq', dead: false, availableAt: 0 }];
     const wave = takeWritingWave(pending, slots, 0, 0, 20);
-    expect(wave.requests.filter(r => r.slot.p === 'vps')).toHaveLength(0);
-    expect(wave.requests.find(r => r.slot.p === 'groq')?.batch).toHaveLength(20);
-    expect(wave.remaining).toHaveLength(20);
-    const groq = slots[2];
-    if (!groq) throw new Error('Expected a fast writer');
-    groq.availableAt = 60_000;
-    const fill = takeWritingWave(wave.remaining, slots, wave.nextTurn, 0, 20);
-    expect(fill.requests.filter(r => r.slot.p === 'vps')).toHaveLength(1);
-    expect(fill.requests[0]?.batch).toHaveLength(12);
-    expect(fill.remaining).toHaveLength(8);
+    expect(wave.requests.map(r => r.slot.p)).toEqual(['groq']);
+    expect(takeWritingWave(pending, [{ p: 'vps', dead: false }], 0, 0, 20).requests).toEqual([]);
+  });
+
+  it('gives the VPS 12 drafts of one product from the end of the queue, beside the waves', () => {
+    const pending = [
+      ...Array.from({ length: 30 }, () => ({ product: 'First', rating: 5 })),
+      ...Array.from({ length: 30 }, (_, i) => ({ product: 'Last', rating: i % 2 ? 5 : 4 })),
+    ];
+    const side = takeSideBatch(pending);
+    expect(side.batch).toHaveLength(12);
+    expect(side.batch.every(r => r.product === 'Last')).toBe(true);
+    expect(side.remaining).toHaveLength(48);
+    expect(pending).toHaveLength(60);
+    const wave = takeWritingWave(side.remaining, [{ p: 'groq', dead: false }], 0, 0, 20);
+    expect(wave.requests[0]?.batch.every(r => r.product === 'First')).toBe(true);
+    expect(takeSideBatch([{ product: 'Only', rating: 5 }]).batch).toHaveLength(1);
+    expect(takeSideBatch([]).batch).toEqual([]);
+  });
+
+  it('starts the VPS during cooldowns and on long queues, not on work fast writers finish first', () => {
+    expect(sideWriterShouldStart(5, false)).toBe(true);
+    expect(sideWriterShouldStart(500, true)).toBe(true);
+    expect(sideWriterShouldStart(24, true)).toBe(false);
+    expect(sideWriterShouldStart(0, false)).toBe(false);
   });
 
   it('requires both gateway credentials and exposes a single slot', async () => {

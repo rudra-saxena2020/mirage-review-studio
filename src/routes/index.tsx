@@ -22,7 +22,7 @@ import { CsvDownload } from "@/components/csv-download";
 import { normalizeReviewCount, reviewCountSchema } from "@/lib/direct-brief";
 import { supabase } from "@/integrations/supabase/client";
 import { acceptDraft, loadDraftHistory, newGenerationRun, productResearchKey, reuseProductResearch } from "@/lib/generation-state";
-import { coolWritingSlot, MAX_STALLED_WRITING_WAVES, MAX_WRITING_BATCH, writingBatchSize, nextStalledWaves, nextWritingFailures, paceWritingSlot, runWritingWave, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
+import { coolWritingSlot, isKeyRejection, MAX_STALLED_WRITING_WAVES, MAX_WRITING_BATCH, writingBatchSize, nextStalledWaves, nextWritingFailures, paceWritingSlot, runWritingWave, sideWriterShouldStart, takeSideBatch, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
 import { buildPrompt, parseDraftOutput as parse, hasBanned } from '@/lib/draft-writing';
 import { providerModels } from '@/lib/ai-providers';
 
@@ -325,9 +325,62 @@ function Atelier() {
     const sampleRatings = Array.from({ length: MAX_WRITING_BATCH }, () => 4.5);
     const longestPrompt = Math.max(...job.products.map((name) => buildPrompt(job.brand, { name, info: job.productContext?.find((x) => x.name === name)?.info ?? '', dossier: researchRef.current[productResearchKey(name, job.brand)] ?? '' }, sampleRatings, [], job.req, job.st, job.tags, job.banned ?? []).length));
     const maxBatch = writingBatchSize(longestPrompt + 2000);
-    while (pending.length && !stop.current && fails < 80) {
-      const wave = takeWritingWave(pending, slots, turn, Date.now(), maxBatch);
-      if (!wave.requests.length) {
+    type Slot = (typeof slots)[number];
+    const failed = { ok: false as const, error: "Rudra couldn't complete this request. Your progress has been kept." };
+    const ask = (s: Slot, batch: typeof pending) => {
+      const product = batch[0]?.product;
+      if (!product) return Promise.resolve({ ok: false as const, error: "No product selected." });
+      const context = job.productContext?.find((x) => x.name === product);
+      const prod = { name: product, info: context?.info ?? '', dossier: researchRef.current[productResearchKey(product, job.brand)] ?? '' };
+      return callModel({ data: { provider: s.p, keyIndex: s.keyIndex, model: s.model, count: batch.length, prompt: buildPrompt(job.brand, prod, batch.map((b) => b.rating), accepted.map((a) => a.heading).filter(Boolean), job.req, job.st, job.tags, job.banned ?? []) } }).catch(() => failed);
+    };
+    type Answer = Awaited<ReturnType<typeof ask>>;
+    // Merge one answer against the shared duplicate pool; unwritten ratings of a successful answer return to pending.
+    const merge = (s: Slot, batch: typeof pending, r: Answer, newDrafts: Review[]) => {
+      if (!r.ok) {
+        if ("retryAfterMs" in r && typeof r.retryAfterMs === "number") { coolWritingSlot(s, r.retryAfterMs); return "limited" as const; }
+        if (isKeyRejection(r)) { s.dead = true; return "rejected" as const; }
+        return "error" as const;
+      }
+      const product = batch[0]?.product;
+      if (!product) return "error" as const;
+      if ("readyInMs" in r && typeof r.readyInMs === "number") paceWritingSlot(s, r.readyInMs);
+      const left = [...batch];
+      for (const it of parse(r.content)) {
+        const i = left.findIndex((b) => b.rating === Number(it.rating));
+        const heading = job.st.headings === "never" ? "" : String(it.heading ?? "").trim();
+        if (i < 0 || !it.review || hasBanned(`${heading} ${it.review}`, job.banned ?? []) || (job.st.headings === "always" && !heading)) continue;
+        const draft = acceptDraft({ id: crypto.randomUUID(), rating: Number(it.rating), name: job.st.names === "anonymous" ? "Customer" : String(it.name || "Customer").trim(), heading, review: String(it.review), product, brand: job.brand || "—", model: PROVIDERS[s.p].label }, accepted);
+        if (!draft) continue;
+        left.splice(i, 1);
+        accepted.push(draft); newDrafts.push(draft); resultsRef.current.push(draft);
+        written++;
+      }
+      pending.push(...left);
+      return left.length === batch.length ? "empty" as const : "written" as const;
+    };
+    // The VPS writes beside the fast waves: its minutes-long job never holds a wave open, and its reserved
+    // work stays in every checkpoint's remaining list until its answer is merged.
+    const fastSlots = slots.filter((s) => s.p !== "vps");
+    const vpsSlot = slots.find((s) => s.p === "vps");
+    const vps: { batch: typeof pending | null; result: Answer | null; flight: Promise<void> | null; fails: number } = { batch: null, result: null, flight: null, fails: 0 };
+    const unwritten = () => [...pending, ...(vps.batch ?? [])];
+    while ((pending.length || vps.batch) && !stop.current && fails < 80) {
+      const now = Date.now();
+      if (vpsSlot && !vps.batch && !vpsSlot.dead && (vpsSlot.availableAt ?? 0) <= now
+        && sideWriterShouldStart(pending.length, fastSlots.some((s) => !s.dead && (s.availableAt ?? 0) <= now))) {
+        const side = takeSideBatch(pending);
+        pending.splice(0, pending.length, ...side.remaining);
+        vps.batch = side.batch;
+        vps.flight = ask(vpsSlot, side.batch).then((r) => { vps.result = r; });
+      }
+      const wave = takeWritingWave(pending, fastSlots, turn, Date.now(), maxBatch);
+      if (!wave.requests.length && !vps.result) {
+        if (vps.flight) {
+          setProgress(`${written} of ${totalN} reviews · VPS Gemma is writing`);
+          await Promise.race([vps.flight, new Promise<void>((resolve) => setTimeout(resolve, 1000))]);
+          continue;
+        }
         const readySlot = await waitForWritingSlot(slots, () => stop.current, seconds => setProgress(`Every key is at its limit — Rudra resumes automatically in ${seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`}`));
         if (!readySlot) {
           if (!stop.current) setNote("Writing paused after waiting 15 minutes for a key to become ready — your keys have likely used their daily allowance. Your progress is saved; resume later or add keys from more accounts.");
@@ -337,13 +390,7 @@ function Atelier() {
       }
       turn = wave.nextTurn;
       pending.splice(0, pending.length, ...wave.remaining);
-      const responses = await runWritingWave(wave.requests, async ({ slot: s, batch }) => {
-        const product = batch[0]?.product;
-        if (!product) return { ok: false as const, error: "No product selected." };
-        const context = job.productContext?.find((x) => x.name === product);
-        const prod = { name: product, info: context?.info ?? '', dossier: researchRef.current[productResearchKey(product, job.brand)] ?? '' };
-        return callModel({ data: { provider: s.p, keyIndex: s.keyIndex, model: s.model, count: batch.length, prompt: buildPrompt(job.brand, prod, batch.map((b) => b.rating), accepted.map((a) => a.heading).filter(Boolean), job.req, job.st, job.tags, job.banned ?? []) } }).catch(() => ({ ok: false as const, error: "Rudra couldn't complete this request. Your progress has been kept." }));
-      });
+      const responses = await runWritingWave(wave.requests, ({ slot, batch }) => ask(slot, batch));
       const newDrafts: Review[] = [];
       const retryFirst: typeof pending = [];
       let halted = false, rateLimited = false, failedBatches = 0;
@@ -353,33 +400,24 @@ function Atelier() {
         if (!request) continue;
         const { slot: s, batch } = request;
         const response = responses[index];
-        const r = response?.status === "fulfilled" ? response.value : { ok: false as const, error: "Rudra couldn't complete this request. Your progress has been kept." };
-        if (!r.ok) {
-          if ("retryAfterMs" in r && typeof r.retryAfterMs === "number") {
-            retryFirst.push(...batch);
-            coolWritingSlot(s, r.retryAfterMs);
-            rateLimited = true;
-          }
-          else if (/→ 40[1-4]/.test(r.error)) { pending.push(...batch); s.dead = true; failedBatches++; }
-          else { pending.push(...batch); setNote(r.error); halted = true; }
-          continue;
+        const r: Answer = response?.status === "fulfilled" ? response.value : failed;
+        const outcome = merge(s, batch, r, newDrafts);
+        if (outcome === "limited") { retryFirst.push(...batch); rateLimited = true; }
+        else if (outcome === "rejected") { pending.push(...batch); failedBatches++; }
+        else if (outcome === "error") { pending.push(...batch); if (!r.ok) setNote(r.error); halted = true; }
+        else if (outcome === "empty") failedBatches++;
+      }
+      // A finished VPS job joins this checkpoint; its failures rest that lane and never stop the fast writers.
+      if (vpsSlot && vps.batch && vps.result) {
+        const outcome = merge(vpsSlot, vps.batch, vps.result, newDrafts);
+        if (outcome === "limited" || outcome === "rejected" || outcome === "error") pending.push(...vps.batch);
+        if (outcome === "written") vps.fails = 0;
+        else if (outcome === "error" || outcome === "empty") {
+          vps.fails++;
+          coolWritingSlot(vpsSlot, 60_000);
+          if (vps.fails >= 3) vpsSlot.dead = true;
         }
-        const product = batch[0]?.product;
-        if (!product) { pending.push(...batch); halted = true; continue; }
-        if ("readyInMs" in r && typeof r.readyInMs === "number") paceWritingSlot(s, r.readyInMs);
-        const left = [...batch];
-        for (const it of parse(r.content)) {
-          const i = left.findIndex((b) => b.rating === Number(it.rating));
-          const heading = job.st.headings === "never" ? "" : String(it.heading ?? "").trim();
-          if (i < 0 || !it.review || hasBanned(`${heading} ${it.review}`, job.banned ?? []) || (job.st.headings === "always" && !heading)) continue;
-          const draft = acceptDraft({ id: crypto.randomUUID(), rating: Number(it.rating), name: job.st.names === "anonymous" ? "Customer" : String(it.name || "Customer").trim(), heading, review: String(it.review), product, brand: job.brand || "—", model: PROVIDERS[s.p].label }, accepted);
-          if (!draft) continue;
-          left.splice(i, 1);
-          accepted.push(draft); newDrafts.push(draft); resultsRef.current.push(draft);
-          written++;
-        }
-        pending.push(...left);
-        if (left.length === batch.length) failedBatches++;
+        vps.batch = null; vps.result = null; vps.flight = null;
       }
       // Rate-limited work is resumed first by the next ready key, preserving each rating once.
       pending.unshift(...retryFirst);
@@ -390,10 +428,12 @@ function Atelier() {
         halted = true;
       }
       setReviews([...resultsRef.current]);
-      await saveProgress(job, "running", written, [...pending], newDrafts);
+      await saveProgress(job, "running", written, unwritten(), newDrafts);
       setProgress(`${written} of ${totalN} reviews`);
       if (halted) break;
     }
+    // Stopping does not wait minutes for the VPS: its unmerged work goes back to the queue and its late answer is dropped.
+    if (vps.batch) { pending.push(...vps.batch); vps.batch = null; }
     const complete = !stop.current && pending.length === 0;
     await saveProgress(job, complete ? "done" : "stopped", written, [...pending]);
     if (!complete && fails >= 80) setNote("Rudra couldn't finish the remaining reviews. Your completed reviews are kept; adjust the brief before trying again.");
@@ -630,7 +670,7 @@ function Atelier() {
                   <Button className="w-full whitespace-normal" disabled={queueLocked || (pendingCount > 0 && foregroundJobs.length === 0)} onClick={generate}>Write now · {foregroundDrafts.toLocaleString()} drafts</Button>
                 </>}
             <KeyLimits />
-            {(keyCounts?.vps ?? 0) > 0 && <p className="text-xs text-muted-foreground">VPS Gemma connected · gemma3:4b writes private AI drafts while your faster writers cool down, so its longer jobs do not hold them back. Stop waits for the current wave.</p>}
+            {(keyCounts?.vps ?? 0) > 0 && <p className="text-xs text-muted-foreground">VPS Gemma connected · gemma3:4b writes private AI drafts non-stop alongside your other writers, without holding them back.</p>}
             {queue.length > 0 && (
               <QueueEditor jobs={queue} disabled={queueLocked} onChange={arrangeQueue} onRemove={removeJobs} />
             )}

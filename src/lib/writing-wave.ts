@@ -8,6 +8,11 @@ export function coolWritingSlot(slot: WritingSlot, retryAfterMs: number, now = D
   slot.availableAt = now + delay;
 }
 
+/** A key the provider refuses outright (bad credentials, no credits, no access, or a shut account) is retired for the run; other failures stop it. */
+export function isKeyRejection(result: { error: string; rejected?: boolean }) {
+  return result.rejected === true || /→ 40[1-4]/.test(result.error);
+}
+
 export const MAX_STALLED_WRITING_WAVES = 10;
 
 /** Rate-limited waves that wrote nothing count as stalled; any written draft clears the count. */
@@ -89,8 +94,8 @@ export async function waitForWritingSlot(
 /** Reserve disjoint work before dispatch; callers checkpoint only after settlement. */
 export function takeWritingWave<S extends WritingSlot>(pending: PendingRating[], slots: S[], turn: number, now = Date.now(), maxBatch = 8) {
   const live = slots.filter(slot => !slot.dead && (slot.availableAt ?? 0) <= now);
-  // A minutes-long VPS job must not leave every settled fast writer idle; use it to fill their cooldowns.
-  const candidates = live.some(slot => slot.p !== 'vps') ? live.filter(slot => slot.p !== 'vps') : live;
+  // A minutes-long VPS job must never hold a settled wave open; it runs beside waves (takeSideBatch).
+  const candidates = live.filter(slot => slot.p !== 'vps');
   const selected: S[] = [];
   const providers = new Set<string>();
   let traversed = 0;
@@ -114,14 +119,33 @@ export function takeWritingWave<S extends WritingSlot>(pending: PendingRating[],
     const first = remaining[0];
     if (!slot || !first) break;
     const batch: PendingRating[] = [];
-    const slotBatchSize = slot.p === 'vps' ? Math.min(VPS_WRITING_BATCH, batchSize) : batchSize;
-    for (let i = 0; i < remaining.length && batch.length < slotBatchSize;) {
+    for (let i = 0; i < remaining.length && batch.length < batchSize;) {
       if (remaining[i]?.product === first.product) batch.push(...remaining.splice(i, 1));
       else i++;
     }
     requests.push({ slot, batch });
   }
   return { requests, remaining, nextTurn: turn + traversed };
+}
+
+/**
+ * Whether the slow side writer should take work now: always when no fast writer is ready, otherwise only
+ * while enough work is left that the fast writers would not finish it before the slow job returns.
+ */
+export function sideWriterShouldStart(pendingCount: number, fastReady: boolean, size = VPS_WRITING_BATCH) {
+  return pendingCount > 0 && (!fastReady || pendingCount > size * 2);
+}
+
+/** Reserve one product's work from the end of the queue for the side writer, away from what waves take first. */
+export function takeSideBatch(pending: PendingRating[], size = VPS_WRITING_BATCH) {
+  const remaining = [...pending];
+  const batch: PendingRating[] = [];
+  const last = remaining[remaining.length - 1];
+  if (!last) return { batch, remaining };
+  for (let i = remaining.length - 1; i >= 0 && batch.length < size; i--) {
+    if (remaining[i]?.product === last.product) batch.push(...remaining.splice(i, 1));
+  }
+  return { batch, remaining };
 }
 
 /** Drain every in-flight result, including failures, before progress can be saved. */

@@ -74,7 +74,9 @@ export async function chat(provider: ProviderId, keyIndex: number, model: string
     const text = await res.text();
     if (!res.ok) {
       if (res.status === 429) return { ok: false as const, error: "This key is rate-limited.", retryAfterMs: retryDelay(res.headers, text) };
-      return { ok: false as const, error: `${p.label} key ${keyIndex + 1} → ${res.status}: request unavailable`, status: res.status };
+      // A provider that has shut the key's account answers 400; that key is unusable, not the request.
+      const rejected = res.status === 400 && /organi[sz]ation has been restricted|account.{0,40}(restricted|suspended|deactivated)/i.test(text);
+      return { ok: false as const, error: `${p.label} key ${keyIndex + 1} → ${res.status}: request unavailable`, status: res.status, ...(rejected ? { rejected: true as const } : {}) };
     }
     const j = JSON.parse(text) as { usage?: { completion_tokens?: number; prompt_tokens?: number }; choices?: { message?: { content?: string; refusal?: string }; finish_reason?: string }[] };
     if (j.choices?.[0]?.message?.refusal || j.choices?.[0]?.finish_reason === 'content_filter') return { ok: false as const, error: 'The provider declined this content.', refusal: true };

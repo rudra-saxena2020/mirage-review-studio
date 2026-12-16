@@ -55,3 +55,6 @@
 - [ ] Implement signed customer-review read APIs and lightweight theme blocks only if genuine customer feedback is supplied and separately approved (no authentic source supplied; generated drafts are private).
 - [ ] Perform future Shopify duplicate-theme/performance QA only after a separately approved genuine-feedback integration (waiting for authentic source, theme export and secure API access).- [x] Add gpt-oss-20b as a second Groq writing model so a cooled-down gpt-oss-120b cannot stall a run; 17 focused tests pass and the build is clean. Audited every other configured service: OpenRouter, Chutes and AIML API all refuse for no credits, no balance and no funds, and Bytez's model endpoint returns 404, so no other service can write today.
 - Speed: 20-draft Groq requests and queued 4-draft VPS jobs (done)
+
+- [x] Run every writer at once: the VPS writes in its own lane beside the Groq waves, and keys from restricted Groq accounts are retired instead of stopping the run after one wave. Owner preview run: 453 Groq requests and about 950 saved drafts in 9 minutes with 19 restricted keys skipped; 27 focused tests pass.
+- [ ] VPS lane produced nothing in that run: the server kept 2–3 jobs queued with none finishing for over 20 minutes (waiting on the VPS administrator; re-test once its queue moves).

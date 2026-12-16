@@ -131,4 +131,18 @@ describe("automatic AI requests", () => {
     expect((await handler(args)).dossier).toBe('Saved notes');
     expect(attempted).toHaveLength(2);
   });
+
+  it("retires a key whose account the provider has restricted, without stopping the run for other 400s", async () => {
+    vi.stubEnv("GROQ_KEYS", "fixture-one");
+    const { isKeyRejection } = await import("@/lib/writing-wave");
+    const { chat } = await import("@/lib/ai.server");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { message: "Organization has been restricted. Please reach out to support." } }, { status: 400 })));
+    const restricted = await chat("groq", 0, "openai/gpt-oss-120b", "Sample");
+    expect(restricted).toMatchObject({ ok: false, rejected: true });
+    expect(!restricted.ok && isKeyRejection(restricted)).toBe(true);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { message: "max_tokens is too large" } }, { status: 400 })));
+    const invalid = await chat("groq", 0, "openai/gpt-oss-120b", "Sample");
+    expect(!invalid.ok && isKeyRejection(invalid)).toBe(false);
+    expect(isKeyRejection({ error: "Groq key 2 → 401: request unavailable" })).toBe(true);
+  });
 });
