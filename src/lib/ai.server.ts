@@ -29,7 +29,7 @@ export async function vpsChat(key: string, prompt: string, maxTokens: number, sl
   let jobId = '';
   try {
     const res = await fetch(VPS_JOBS_URL, { method: 'POST', headers, signal: AbortSignal.timeout(30_000), body: JSON.stringify({
-      model: 'writer', temperature: 1, max_tokens: maxTokens,
+      model: 'fast', temperature: 1, max_tokens: maxTokens,
       prompt: `You write fictional, private AI-generated review drafts, never genuine customer testimonials. Follow instructions exactly. Reply ONLY with a JSON array.\n\n${prompt}`,
     }) });
     if (!res.ok) return { ok: false as const, error: `VPS Gemma → ${res.status}: request unavailable`, status: res.status };

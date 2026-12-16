@@ -1,3 +1,4 @@
+- [ ] Benchmark the installed gemma3:4b fast writer with real 12-draft jobs, verify whether parallel jobs execute concurrently, and configure only the measured safe capacity.
 - [x] Tune the upgraded VPS writer: retain one cooldown-fill lane; two real jobs ran sequentially, and a 12-draft job completed in 363.6 seconds without truncation. Enable up to 12 drafts per VPS job; full queue and published execution remain untested, checker disabled.
 - [x] Connect VPS Gemma as a single-lane private draft writer alongside existing writers; authenticated connection and a real short sample succeeded, owner browser shows it connected, and 38 focused tests pass. Full queue and published execution remain untested; checker is not enabled.
 - [x] Re-create the Mirage Shopify Admin connection in the new workspace; connector udc_mirage_shopify_admin linked, and the app's gateway read path returned HTTP 200 for shop and product data. No store data changed.
