@@ -67,6 +67,12 @@ export const listDrafts = createServerFn({ method: 'POST' }).middleware([require
   if (error) throw new Error('Your saved drafts could not be opened.');
   return { drafts: (rows ?? []).map(r => ({ id: r.id, product: r.product, brand: r.brand, heading: r.heading, review: r.body, name: r.draft_name, rating: Number(r.rating), model: r.model, createdAt: r.created_at, context: r.writing_context })), count: count ?? 0 };
 });
+/** Owner-only: slim saved drafts for the duplicate check before a run, read by offset so short pages never skip rows. */
+export const listDraftHistory = createServerFn({ method: 'POST' }).middleware([requireOwner]).inputValidator(z.object({ offset: z.number().int().min(0) })).handler(async ({ data, context }) => {
+  const { data: rows, count, error } = await context.supabase.from('private_drafts').select('id,product,brand,heading,body,draft_name,rating,model', { count: 'exact' }).order('created_at', { ascending: false }).order('id', { ascending: false }).range(data.offset, data.offset + 999);
+  if (error) throw new Error('Your saved drafts could not be opened.');
+  return { drafts: (rows ?? []).map(r => ({ id: r.id, product: r.product, brand: r.brand, heading: r.heading, review: r.body, name: r.draft_name, rating: Number(r.rating), model: r.model })), count: count ?? 0 };
+});
 export const updateDraft = createServerFn({ method: 'POST' }).middleware([requireOwner])
   .inputValidator(reviewSchema.omit({ product: true, brand: true, model: true })).handler(async ({ data, context }) => {
     const { data: row, error } = await context.supabase.from('private_drafts').update({ heading: data.heading, body: data.review, draft_name: data.name, rating: data.rating, updated_at: new Date().toISOString() }).eq('id', data.id).select('id').single();

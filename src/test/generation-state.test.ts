@@ -44,3 +44,30 @@ describe('completed product research', () => {
     expect(restored[0]).not.toHaveProperty('dossier');
   });
 });
+describe('saved draft history before a run', () => {
+  const draft = (n: number) => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, rating: 5, heading: `Heading ${n}`, review: `Review number ${n}`, name: 'Asha', product: 'Bag', brand: 'Mirage', model: 'Groq' });
+  const all = Array.from({ length: 2500 }, (_, n) => draft(n));
+
+  it('reads every saved draft in a few large pages', async () => {
+    const offsets: number[] = [];
+    const { loadDraftHistory } = await import('@/lib/generation-state');
+    const history = await loadDraftHistory(async offset => { offsets.push(offset); return { drafts: all.slice(offset, offset + 1000), count: all.length }; });
+    expect(history).toHaveLength(2500);
+    expect(offsets).toEqual([0, 1000, 2000]);
+  });
+
+  it('retries a dropped request and continues from the rows actually received', async () => {
+    let calls = 0;
+    const { loadDraftHistory } = await import('@/lib/generation-state');
+    const history = await loadDraftHistory(async offset => {
+      if (++calls === 2) throw new Error('network');
+      return { drafts: all.slice(offset, offset + 700), count: all.length };
+    }, 3, 0);
+    expect(history.map(item => item.id)).toEqual(all.map(item => item.id));
+  });
+
+  it('gives up after repeated failures instead of running without the duplicate check', async () => {
+    const { loadDraftHistory } = await import('@/lib/generation-state');
+    await expect(loadDraftHistory(async () => { throw new Error('network'); }, 2, 0)).rejects.toThrow('network');
+  });
+});

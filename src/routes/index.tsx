@@ -13,7 +13,7 @@ import { withRateLimitRetry } from "@/lib/request-retry";
 import { OwnerGate } from "@/components/owner-session";
 import { DraftEntry } from "@/components/draft-entry";
 import { workspaceQuery } from "@/lib/draft-queries";
-import { createDraftJob, claimDraftJob, checkpointDraftJob, deleteDraftJob, saveSessionDrafts, listDrafts, configureDraftQueue } from "@/lib/drafts.functions";
+import { createDraftJob, claimDraftJob, checkpointDraftJob, deleteDraftJob, saveSessionDrafts, listDraftHistory, configureDraftQueue } from "@/lib/drafts.functions";
 import { QueueEditor } from '@/components/queue-editor';
 import { isPendingQueueJob, selectedQueueJobs } from '@/lib/queue-selection';
 import { findShopProducts, listShopifyProducts } from "@/lib/shopify-catalog.functions";
@@ -21,7 +21,7 @@ import { draftExportRows, resumedJob, type DraftJob, type CatalogProductRef } fr
 import { CsvDownload } from "@/components/csv-download";
 import { normalizeReviewCount, reviewCountSchema } from "@/lib/direct-brief";
 import { supabase } from "@/integrations/supabase/client";
-import { acceptDraft, newGenerationRun, productResearchKey, reuseProductResearch } from "@/lib/generation-state";
+import { acceptDraft, loadDraftHistory, newGenerationRun, productResearchKey, reuseProductResearch } from "@/lib/generation-state";
 import { coolWritingSlot, MAX_STALLED_WRITING_WAVES, MAX_WRITING_BATCH, writingBatchSize, nextStalledWaves, nextWritingFailures, paceWritingSlot, runWritingWave, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
 import { buildPrompt, parseDraftOutput as parse, hasBanned } from '@/lib/draft-writing';
 import { providerModels } from '@/lib/ai-providers';
@@ -125,7 +125,7 @@ function Atelier() {
   const removeJob = useServerFn(deleteDraftJob);
   const configureQueue = useServerFn(configureDraftQueue);
   const saveDrafts = useServerFn(saveSessionDrafts);
-  const history = useServerFn(listDrafts);
+  const history = useServerFn(listDraftHistory);
   const [keyCounts, setKeyCounts] = useState<Record<ProviderId, number> | null>(null);
   const [brand, setBrand] = useState("Jacquemus");
   const [products, setProducts] = useState<Product[]>(() => reuseProductResearch((BRANDS["Jacquemus"] ?? []).map((name) => ({ name, info: "" })), "Jacquemus", savedWorkspace.research));
@@ -411,12 +411,9 @@ function Atelier() {
     try {
     const unfinishedSave = unsavedCheckpoint.current;
     if (unfinishedSave) await saveProgress(unfinishedSave.job, "stopped", unfinishedSave.written, unfinishedSave.remaining, unfinishedSave.drafts);
-    const restored: Review[] = [];
-    for (let page = 0; ; page++) {
-      const result = await history({ data: { search: "", product: "", rating: 0, page } });
-      restored.push(...result.drafts);
-      if ((page + 1) * 50 >= result.count) break;
-    }
+    setProgress("Checking saved drafts for duplicates…");
+    const restored = await loadDraftHistory(offset => history({ data: { offset } }));
+    setProgress("");
     const run = newGenerationRun(restored);
     acceptedRef.current = run.duplicatePool;
     resultsRef.current = run.results;
