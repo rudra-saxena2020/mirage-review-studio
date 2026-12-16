@@ -5,13 +5,20 @@ vi.mock('@/lib/saved-keys.server', () => ({ loadSavedKeys: async () => {}, saved
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe('private VPS writer', () => {
-  it('sends a few drafts on one VPS lane while other writers retain full batches', () => {
+  it('keeps fast writers moving and uses one VPS lane to fill their cooldowns', () => {
     const pending = Array.from({ length: 40 }, () => ({ product: 'Sample', rating: 5 }));
-    const wave = takeWritingWave(pending, [{ p: 'vps', dead: false }, { p: 'vps', dead: false }, { p: 'groq', dead: false }], 0, 0, 20);
-    expect(wave.requests.filter(r => r.slot.p === 'vps')).toHaveLength(1);
-    expect(wave.requests.find(r => r.slot.p === 'vps')?.batch).toHaveLength(4);
+    const slots = [{ p: 'vps', dead: false }, { p: 'vps', dead: false }, { p: 'groq', dead: false, availableAt: 0 }];
+    const wave = takeWritingWave(pending, slots, 0, 0, 20);
+    expect(wave.requests.filter(r => r.slot.p === 'vps')).toHaveLength(0);
     expect(wave.requests.find(r => r.slot.p === 'groq')?.batch).toHaveLength(20);
-    expect(wave.remaining).toHaveLength(16);
+    expect(wave.remaining).toHaveLength(20);
+    const groq = slots[2];
+    if (!groq) throw new Error('Expected a fast writer');
+    groq.availableAt = 60_000;
+    const fill = takeWritingWave(wave.remaining, slots, wave.nextTurn, 0, 20);
+    expect(fill.requests.filter(r => r.slot.p === 'vps')).toHaveLength(1);
+    expect(fill.requests[0]?.batch).toHaveLength(4);
+    expect(fill.remaining).toHaveLength(16);
   });
 
   it('requires both gateway credentials and exposes a single slot', async () => {

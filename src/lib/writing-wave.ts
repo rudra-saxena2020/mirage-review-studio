@@ -89,11 +89,13 @@ export async function waitForWritingSlot(
 /** Reserve disjoint work before dispatch; callers checkpoint only after settlement. */
 export function takeWritingWave<S extends WritingSlot>(pending: PendingRating[], slots: S[], turn: number, now = Date.now(), maxBatch = 8) {
   const live = slots.filter(slot => !slot.dead && (slot.availableAt ?? 0) <= now);
+  // A minutes-long VPS job must not leave every settled fast writer idle; use it to fill their cooldowns.
+  const candidates = live.some(slot => slot.p !== 'vps') ? live.filter(slot => slot.p !== 'vps') : live;
   const selected: S[] = [];
   const providers = new Set<string>();
   let traversed = 0;
-  for (; traversed < live.length && selected.length < Math.min(MAX_PARALLEL_WRITING, pending.length); traversed++) {
-    const slot = live[(turn + traversed) % live.length];
+  for (; traversed < candidates.length && selected.length < Math.min(MAX_PARALLEL_WRITING, pending.length); traversed++) {
+    const slot = candidates[(turn + traversed) % candidates.length];
     if (!slot) continue;
     // Only Groq organization independence is confirmed. Other providers share one lane.
     if (slot.p && slot.p !== "groq") {
