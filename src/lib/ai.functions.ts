@@ -3,7 +3,7 @@ import { parseDirectPlan, type DirectPlan } from "@/lib/direct-brief";
 import { requireOwner } from "@/lib/owner-access";
 import { productTitleKey } from "@/lib/drafts";
 import { keyLimitFromResponse, type KeyLimit } from "@/lib/key-limits";
-import { writingMaxTokens } from "@/lib/writing-wave";
+import { VPS_WRITING_BATCH, writingMaxTokens } from "@/lib/writing-wave";
 
 export { PROVIDERS } from './ai-providers';
 export type { ProviderId } from './ai-providers';
@@ -160,7 +160,7 @@ export const callModel = createServerFn({ method: "POST" })
   .middleware([requireOwner])
   .inputValidator((d: In) => {
     if (!Object.hasOwn(PROVIDERS, d.provider) || !d.prompt || d.prompt.length > 20000) throw new Error("Bad input");
-    if (d.provider === 'vps' && (d.model !== PROVIDERS.vps.model || d.count !== 1 || d.keyIndex !== 0)) throw new Error('VPS Gemma writes one draft per request with its writer model.');
+    if (d.provider === 'vps' && (d.model !== PROVIDERS.vps.model || !Number.isInteger(d.count) || Number(d.count) < 1 || Number(d.count) > VPS_WRITING_BATCH || d.keyIndex !== 0)) throw new Error('VPS Gemma writes a few drafts per request with its writer model.');
     return d;
   })
   .handler(async ({ data }) => {

@@ -22,7 +22,7 @@ import { CsvDownload } from "@/components/csv-download";
 import { normalizeReviewCount, reviewCountSchema } from "@/lib/direct-brief";
 import { supabase } from "@/integrations/supabase/client";
 import { acceptDraft, newGenerationRun, productResearchKey, reuseProductResearch } from "@/lib/generation-state";
-import { coolWritingSlot, MAX_STALLED_WRITING_WAVES, nextStalledWaves, nextWritingFailures, paceWritingSlot, runWritingWave, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
+import { coolWritingSlot, MAX_STALLED_WRITING_WAVES, MAX_WRITING_BATCH, writingBatchSize, nextStalledWaves, nextWritingFailures, paceWritingSlot, runWritingWave, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
 import { buildPrompt, parseDraftOutput as parse, hasBanned } from '@/lib/draft-writing';
 import { providerModels } from '@/lib/ai-providers';
 
@@ -321,8 +321,12 @@ function Atelier() {
     const accepted = acceptedRef.current;
     const totalN = job.products.length * job.perProduct;
     let turn = 0, fails = 0, written = job.written, stalled = 0;
+    // Size requests from the longest prompt this job can produce, leaving room for the used-headings list to grow.
+    const sampleRatings = Array.from({ length: MAX_WRITING_BATCH }, () => 4.5);
+    const longestPrompt = Math.max(...job.products.map((name) => buildPrompt(job.brand, { name, info: job.productContext?.find((x) => x.name === name)?.info ?? '', dossier: researchRef.current[productResearchKey(name, job.brand)] ?? '' }, sampleRatings, [], job.req, job.st, job.tags, job.banned ?? []).length));
+    const maxBatch = writingBatchSize(longestPrompt + 2000);
     while (pending.length && !stop.current && fails < 80) {
-      const wave = takeWritingWave(pending, slots, turn);
+      const wave = takeWritingWave(pending, slots, turn, Date.now(), maxBatch);
       if (!wave.requests.length) {
         const readySlot = await waitForWritingSlot(slots, () => stop.current, seconds => setProgress(`Every key is at its limit — Rudra resumes automatically in ${seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`}`));
         if (!readySlot) {
@@ -629,7 +633,7 @@ function Atelier() {
                   <Button className="w-full whitespace-normal" disabled={queueLocked || (pendingCount > 0 && foregroundJobs.length === 0)} onClick={generate}>Write now · {foregroundDrafts.toLocaleString()} drafts</Button>
                 </>}
             <KeyLimits />
-            {(keyCounts?.vps ?? 0) > 0 && <p className="text-xs text-muted-foreground">VPS Gemma connected · gemma3:12b writes one private AI draft at a time alongside your other writers. CPU writing can take minutes; Stop waits for the current wave.</p>}
+            {(keyCounts?.vps ?? 0) > 0 && <p className="text-xs text-muted-foreground">VPS Gemma connected · gemma3:12b writes up to four private AI drafts per request alongside your other writers. CPU writing takes a few minutes per request; Stop waits for the current wave.</p>}
             {queue.length > 0 && (
               <QueueEditor jobs={queue} disabled={queueLocked} onChange={arrangeQueue} onRemove={removeJobs} />
             )}

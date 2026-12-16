@@ -16,24 +16,60 @@ export const keysFor = (p: ProviderId) => p === 'vps'
 export const rotatingOrder = createKeyRotation();
 export const providerOrder = (Object.keys(PROVIDERS) as ProviderId[]).sort((a, b) => Number(b === "groq") - Number(a === "groq"));
 
+const VPS_JOBS_URL = 'https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs';
+const VPS_INTERRUPTED = 'VPS Gemma was interrupted and may still be processing. No automatic retry was started; check your VPS before resuming.';
+
+/**
+ * The gateway drops any single request after about a minute, far less than CPU writing takes, so the VPS
+ * writes through its queued-job endpoint and short status reads. One job is submitted; it is never resubmitted.
+ */
+export async function vpsChat(key: string, prompt: string, maxTokens: number, sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)), now = Date.now) {
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env['LOVABLE_API_KEY']}`, 'X-Connection-Api-Key': key };
+  const deadline = now() + 600_000;
+  let jobId = '';
+  try {
+    const res = await fetch(VPS_JOBS_URL, { method: 'POST', headers, signal: AbortSignal.timeout(30_000), body: JSON.stringify({
+      model: 'writer', temperature: 1, max_tokens: maxTokens,
+      prompt: `You write fictional, private AI-generated review drafts, never genuine customer testimonials. Follow instructions exactly. Reply ONLY with a JSON array.\n\n${prompt}`,
+    }) });
+    if (!res.ok) return { ok: false as const, error: `VPS Gemma → ${res.status}: request unavailable`, status: res.status };
+    jobId = String(((await res.json()) as { job_id?: string }).job_id ?? '');
+  } catch { return { ok: false as const, error: VPS_INTERRUPTED, unknown: true }; }
+  if (!/^[\w-]+$/.test(jobId)) return { ok: false as const, error: VPS_INTERRUPTED, unknown: true };
+  while (now() < deadline) {
+    await sleep(8000);
+    let job: { status?: string; text?: string; finish_reason?: string };
+    try {
+      const res = await fetch(`${VPS_JOBS_URL}/${jobId}`, { headers, signal: AbortSignal.timeout(20_000) });
+      if (res.status === 404) return { ok: false as const, error: VPS_INTERRUPTED, unknown: true };
+      if (!res.ok) continue;
+      job = (await res.json()) as typeof job;
+    } catch { continue; } // A missed status read does not lose the job; read again.
+    if (job.status === 'queued' || job.status === 'running') continue;
+    if (job.status !== 'done') return { ok: false as const, error: 'VPS Gemma could not finish this request. Check your VPS before resuming.', unknown: true };
+    if (job.finish_reason === 'length') return { ok: false as const, error: 'VPS Gemma reached its answer limit. Shorten the draft length or brief before resuming.' };
+    return { ok: true as const, content: String(job.text ?? ''), readyInMs: 0 };
+  }
+  return { ok: false as const, error: VPS_INTERRUPTED, unknown: true };
+}
+
 export async function chat(provider: ProviderId, keyIndex: number, model: string, prompt: string, maxTokens = 3000, background = false) {
   const p = PROVIDERS[provider];
   await loadSavedKeys();
   const keys = keysFor(provider);
   const key = keys[keyIndex % Math.max(1, keys.length)];
   if (!key) return { ok: false as const, error: `${p.label}: no key saved` };
+  if (provider === 'vps') return vpsChat(key, prompt, maxTokens);
   try {
     const res = await fetch(p.url, {
       method: "POST",
-      headers: provider === 'vps'
-        ? { "Content-Type": "application/json", Authorization: `Bearer ${process.env['LOVABLE_API_KEY']}`, 'X-Connection-Api-Key': key }
-        : { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       // Groq's reasoning model otherwise spends most of a key's per-minute budget thinking, sometimes leaving no answer.
       body: JSON.stringify({ model: model || p.model, temperature: 1, max_tokens: maxTokens, ...(provider === "groq" ? { reasoning_effort: "low" } : {}), messages: [
-        { role: "system", content: provider === 'vps' ? "You write fictional, private AI-generated review drafts, never genuine customer testimonials. Follow instructions exactly. Reply ONLY with a JSON array." : "You write authentic, varied customer reviews and follow instructions exactly. Reply ONLY with a JSON array." },
+        { role: "system", content: "You write authentic, varied customer reviews and follow instructions exactly. Reply ONLY with a JSON array." },
         { role: "user", content: prompt },
       ] }),
-      ...(background ? {} : { signal: AbortSignal.timeout(provider === 'vps' ? 600_000 : 90_000) }),
+      ...(background ? {} : { signal: AbortSignal.timeout(90_000) }),
     });
     const text = await res.text();
     if (!res.ok) {
@@ -41,7 +77,6 @@ export async function chat(provider: ProviderId, keyIndex: number, model: string
       return { ok: false as const, error: `${p.label} key ${keyIndex + 1} → ${res.status}: request unavailable`, status: res.status };
     }
     const j = JSON.parse(text) as { usage?: { completion_tokens?: number; prompt_tokens?: number }; choices?: { message?: { content?: string; refusal?: string }; finish_reason?: string }[] };
-    if (provider === 'vps' && j.choices?.[0]?.finish_reason === 'length') return { ok: false as const, error: 'VPS Gemma reached its answer limit. Shorten the draft length or brief before resuming.' };
     if (j.choices?.[0]?.message?.refusal || j.choices?.[0]?.finish_reason === 'content_filter') return { ok: false as const, error: 'The provider declined this content.', refusal: true };
     const readyInMs = writingPaceMs({
       limit: Number(res.headers.get("x-ratelimit-limit-tokens")), remaining: Number(res.headers.get("x-ratelimit-remaining-tokens")),
@@ -49,7 +84,7 @@ export async function chat(provider: ProviderId, keyIndex: number, model: string
     });
     return { ok: true as const, content: String(j.choices?.[0]?.message?.content ?? ""), readyInMs };
   } catch (e) {
-    return { ok: false as const, error: provider === 'vps' ? 'VPS Gemma was interrupted and may still be processing. No automatic retry was started; check your VPS before resuming.' : `${p.label}: ${e instanceof Error ? e.message : "request failed"}`, unknown: true };
+    return { ok: false as const, error: `${p.label}: ${e instanceof Error ? e.message : "request failed"}`, unknown: true };
   }
 }
 
@@ -63,8 +98,9 @@ export async function anyChat(prompt: string, background = false) {
       if (r.ok && r.content.trim()) return r;
       // A definite key rejection (no credits, no access) falls through to the next key; only uncertain outcomes stop.
       if (background && !r.ok && ("unknown" in r || "refusal" in r)) return r;
-      if (!r.ok && r.retryAfterMs && (!rateLimit || r.retryAfterMs < rateLimit.retryAfterMs)) {
-        rateLimit = { ok: false, error: "All available keys are rate-limited. Try again later; your completed drafts and queued work are kept.", retryAfterMs: r.retryAfterMs };
+      const retryAfterMs = !r.ok && "retryAfterMs" in r ? r.retryAfterMs : 0;
+      if (retryAfterMs && (!rateLimit || retryAfterMs < rateLimit.retryAfterMs)) {
+        rateLimit = { ok: false, error: "All available keys are rate-limited. Try again later; your completed drafts and queued work are kept.", retryAfterMs };
       }
     }
   }

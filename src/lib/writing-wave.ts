@@ -21,10 +21,28 @@ export function nextWritingFailures(current: number, failedBatches: number, wrot
   return wrote ? 0 : current + failedBatches;
 }
 
+/**
+ * Most drafts one request may carry. Daily request and token quotas are the ceiling, and every request
+ * repeats the whole prompt, so fuller requests yield more drafts per day; beyond this, drafts get shorter.
+ */
+export const MAX_WRITING_BATCH = 20;
+/** The CPU writer reads the prompt slowly, so a few drafts per queued job amortise it without very long jobs. */
+export const VPS_WRITING_BATCH = 4;
+
 /** Output allowance for one writing request; providers reserve it against the per-minute budget up front. */
 export function writingMaxTokens(count: number) {
-  const reviews = Number.isFinite(count) ? Math.min(8, Math.max(1, Math.trunc(count))) : 8;
+  const reviews = Number.isFinite(count) ? Math.min(MAX_WRITING_BATCH, Math.max(1, Math.trunc(count))) : 8;
   return 300 + 280 * reviews;
+}
+
+/**
+ * Largest batch whose prompt plus output allowance still fits one per-minute token budget; a request
+ * above that budget is rejected outright, so long briefs get smaller batches.
+ */
+export function writingBatchSize(promptChars: number, tokensPerMinute = 8000) {
+  if (!Number.isFinite(promptChars) || promptChars < 0) return 8;
+  const fit = Math.floor((tokensPerMinute * 0.95 - Math.ceil(promptChars / 3) - 300) / 280);
+  return Math.min(MAX_WRITING_BATCH, Math.max(1, fit));
 }
 
 /**
@@ -94,7 +112,7 @@ export function takeWritingWave<S extends WritingSlot>(pending: PendingRating[],
     const first = remaining[0];
     if (!slot || !first) break;
     const batch: PendingRating[] = [];
-    const slotBatchSize = slot.p === 'vps' ? 1 : batchSize;
+    const slotBatchSize = slot.p === 'vps' ? Math.min(VPS_WRITING_BATCH, batchSize) : batchSize;
     for (let i = 0; i < remaining.length && batch.length < slotBatchSize;) {
       if (remaining[i]?.product === first.product) batch.push(...remaining.splice(i, 1));
       else i++;

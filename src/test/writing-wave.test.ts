@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coolWritingSlot, MAX_PARALLEL_WRITING, MAX_STALLED_WRITING_WAVES, nextStalledWaves, nextWritingFailures, paceWritingSlot, writingMaxTokens, writingPaceMs, runWritingWave, takeWritingWave, waitForWritingSlot, type WritingSlot } from "@/lib/writing-wave";
+import { coolWritingSlot, MAX_PARALLEL_WRITING, MAX_WRITING_BATCH, writingBatchSize, MAX_STALLED_WRITING_WAVES, nextStalledWaves, nextWritingFailures, paceWritingSlot, writingMaxTokens, writingPaceMs, runWritingWave, takeWritingWave, waitForWritingSlot, type WritingSlot } from "@/lib/writing-wave";
 
 const slots = Array.from({ length: 6 }, (_, id) => ({ id, dead: false }));
 const ratings = (count: number) => Array.from({ length: count }, (_, id) => ({ product: `Product ${id % 2}`, rating: 5 }));
@@ -39,8 +39,19 @@ describe("parallel writing waves", () => {
   it("reserves less output allowance for smaller batches", () => {
     expect(writingMaxTokens(1)).toBe(580);
     expect(writingMaxTokens(8)).toBe(2540);
-    expect(writingMaxTokens(50)).toBe(2540);
+    expect(writingMaxTokens(20)).toBe(5900);
+    expect(writingMaxTokens(50)).toBe(5900);
     expect(writingMaxTokens(Number.NaN)).toBe(2540);
+  });
+  it("fills each request up to 20 drafts and shrinks batches for long briefs", () => {
+    expect(MAX_WRITING_BATCH).toBe(20);
+    expect(writingBatchSize(4800)).toBe(20);
+    expect(writingBatchSize(12000)).toBe(11);
+    expect(writingBatchSize(60000)).toBe(1);
+    // Prompt plus output allowance must fit the 8,000 tokens-a-minute budget, or the request is rejected.
+    for (const chars of [0, 4800, 9000, 15000]) expect(Math.ceil(chars / 3) + writingMaxTokens(writingBatchSize(chars))).toBeLessThanOrEqual(8000);
+    const wave = takeWritingWave(Array.from({ length: 100 }, () => ({ product: "Bag", rating: 5 })), [{ dead: false, p: "groq" }], 0, 0, writingBatchSize(4800));
+    expect(wave.requests[0]?.batch).toHaveLength(20);
   });
   it("rests a key until its per-minute budget can admit another request", () => {
     // 8,000 tokens a minute; the next request needs 3,600 free (prompt plus output allowance).

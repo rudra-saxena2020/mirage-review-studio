@@ -5,13 +5,13 @@ vi.mock('@/lib/saved-keys.server', () => ({ loadSavedKeys: async () => {}, saved
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe('private VPS writer', () => {
-  it('sends one draft on one VPS lane while other writers retain batches', () => {
-    const pending = Array.from({ length: 20 }, () => ({ product: 'Sample', rating: 5 }));
-    const wave = takeWritingWave(pending, [{ p: 'vps', dead: false }, { p: 'vps', dead: false }, { p: 'groq', dead: false }], 0);
+  it('sends a few drafts on one VPS lane while other writers retain full batches', () => {
+    const pending = Array.from({ length: 40 }, () => ({ product: 'Sample', rating: 5 }));
+    const wave = takeWritingWave(pending, [{ p: 'vps', dead: false }, { p: 'vps', dead: false }, { p: 'groq', dead: false }], 0, 0, 20);
     expect(wave.requests.filter(r => r.slot.p === 'vps')).toHaveLength(1);
-    expect(wave.requests.find(r => r.slot.p === 'vps')?.batch).toHaveLength(1);
-    expect(wave.requests.find(r => r.slot.p === 'groq')?.batch).toHaveLength(8);
-    expect(wave.remaining).toHaveLength(11);
+    expect(wave.requests.find(r => r.slot.p === 'vps')?.batch).toHaveLength(4);
+    expect(wave.requests.find(r => r.slot.p === 'groq')?.batch).toHaveLength(20);
+    expect(wave.remaining).toHaveLength(16);
   });
 
   it('requires both gateway credentials and exposes a single slot', async () => {
@@ -23,31 +23,43 @@ describe('private VPS writer', () => {
     expect(keysFor('vps')).toHaveLength(1);
   });
 
-  it('calls only the connector gateway with the writer model and preserves JSON drafts', async () => {
+  it('submits one queued job through the gateway and reads its status until done', async () => {
     vi.stubEnv('UDC_VPS_AI_API_KEY', 'synthetic-connection');
     vi.stubEnv('LOVABLE_API_KEY', 'synthetic-gateway');
     const content = '[{"rating":5,"review":"Private sample"}]';
-    const fetchMock = vi.fn(async () => Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ job_id: 'abc123', status: 'queued' }))
+      .mockResolvedValueOnce(Response.json({ status: 'running' }))
+      .mockRejectedValueOnce(new Error('missed status read'))
+      .mockResolvedValueOnce(Response.json({ status: 'done', text: content, finish_reason: 'stop' }));
     vi.stubGlobal('fetch', fetchMock);
-    const { chat } = await import('@/lib/ai.server');
-    const result = await chat('vps', 0, 'gemma3:12b', 'Write one private sample', 580);
+    const { vpsChat } = await import('@/lib/ai.server');
+    const result = await vpsChat('synthetic-connection', 'Write private samples', 1420, async () => {});
     expect(result.ok && result.content).toBe(content);
-    expect(fetchMock).toHaveBeenCalledWith('https://connector-gateway.lovable.dev/udc_vps_ai/v1/chat/completions', expect.objectContaining({
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer synthetic-gateway', 'X-Connection-Api-Key': 'synthetic-connection' },
-      body: expect.stringContaining('"model":"gemma3:12b"'),
-    }));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs');
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer synthetic-gateway', 'X-Connection-Api-Key': 'synthetic-connection' } });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs/abc123');
+    expect(fetchMock.mock.calls.filter(call => (call[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
   });
 
-  it('rejects truncated responses and does not retry uncertain requests', async () => {
+  it('rejects truncated answers and never resubmits an uncertain job', async () => {
     vi.stubEnv('UDC_VPS_AI_API_KEY', 'synthetic-connection');
     vi.stubEnv('LOVABLE_API_KEY', 'synthetic-gateway');
-    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ choices: [{ message: { content: '[' }, finish_reason: 'length' }] })).mockRejectedValueOnce(new Error('timeout'));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ job_id: 'abc123' }))
+      .mockResolvedValueOnce(Response.json({ status: 'done', text: '[', finish_reason: 'length' }))
+      .mockRejectedValueOnce(new Error('timeout'));
     vi.stubGlobal('fetch', fetchMock);
-    const { chat } = await import('@/lib/ai.server');
-    expect((await chat('vps', 0, 'gemma3:12b', 'Sample')).ok).toBe(false);
-    const interrupted = await chat('vps', 0, 'gemma3:12b', 'Sample');
-    expect(interrupted).toMatchObject({ ok: false, unknown: true });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const { vpsChat } = await import('@/lib/ai.server');
+    expect((await vpsChat('synthetic-connection', 'Sample', 580, async () => {})).ok).toBe(false);
+    expect(await vpsChat('synthetic-connection', 'Sample', 580, async () => {})).toMatchObject({ ok: false, unknown: true });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    let clock = 0;
+    const stuck = vi.fn(async (_url: string, init?: RequestInit) => Response.json(init?.method === 'POST' ? { job_id: 'abc123' } : { status: 'running' }));
+    vi.stubGlobal('fetch', stuck);
+    expect(await vpsChat('synthetic-connection', 'Sample', 580, async ms => { clock += ms; }, () => clock)).toMatchObject({ ok: false, unknown: true });
+    expect(stuck.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
   });
 
   it('never uses the VPS for retired scheduled research', async () => {
