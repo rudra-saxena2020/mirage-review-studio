@@ -63,6 +63,9 @@ describe('private VPS writer', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/health');
     expect(fetchMock.mock.calls[1]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs');
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer synthetic-gateway', 'X-Connection-Api-Key': 'synthetic-connection' }, body: expect.stringContaining('"model":"fast"') });
+    const request = JSON.parse(String((fetchMock.mock.calls[1]?.[1] as RequestInit).body));
+    expect(request.json_output).toBe(true);
+    expect(request.prompt).toContain('"reviews" property containing the requested array');
     expect(fetchMock.mock.calls[2]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs/abc123');
     expect(fetchMock.mock.calls.filter(call => (call[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
   });
