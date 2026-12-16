@@ -34,7 +34,8 @@ export async function processBackgroundQueue(db: SupabaseClient<Database>) {
     const started = Date.now();
     let step: 'writing' | 'research' | 'waiting' = 'waiting', product = '', requests = 0, rateLimited = 0, retired = 0, empty = 0, similar = 0, filtered = 0;
     const drafts: Review[] = [];
-    const slots: QueueSlot[] = providerOrder.flatMap(p => Array.from({ length: Math.min(128, keysFor(p).length) }, (_, keyIndex) => {
+    // The slow VPS writer is foreground-only; the scheduled runtime remains retired.
+    const slots: QueueSlot[] = providerOrder.filter((p): p is Exclude<typeof p, 'vps'> => p !== 'vps').flatMap(p => Array.from({ length: Math.min(128, keysFor(p).length) }, (_, keyIndex) => {
       const saved = claim.slots.find(slot => slot.p === p && slot.keyIndex === keyIndex);
       return saved ?? { p, keyIndex, dead: false, availableAt: 0 };
     }));

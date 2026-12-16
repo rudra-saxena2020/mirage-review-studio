@@ -94,7 +94,8 @@ export function takeWritingWave<S extends WritingSlot>(pending: PendingRating[],
     const first = remaining[0];
     if (!slot || !first) break;
     const batch: PendingRating[] = [];
-    for (let i = 0; i < remaining.length && batch.length < batchSize;) {
+    const slotBatchSize = slot.p === 'vps' ? 1 : batchSize;
+    for (let i = 0; i < remaining.length && batch.length < slotBatchSize;) {
       if (remaining[i]?.product === first.product) batch.push(...remaining.splice(i, 1));
       else i++;
     }

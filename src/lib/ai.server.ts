@@ -10,7 +10,9 @@ import { loadSavedKeys, savedKeysFor } from './saved-keys.server';
 export { loadSavedKeys };
 
 /** Backend-secret keys first, then keys added from the Keys page; await loadSavedKeys() before reading positions. */
-export const keysFor = (p: ProviderId) => [...new Set([...(process.env[PROVIDERS[p].env] ?? "").split(/[\s,;]+/).map((k) => k.trim().replace(/^["']|["']$/g, "")).filter(Boolean), ...savedKeysFor(p)])];
+export const keysFor = (p: ProviderId) => p === 'vps'
+  ? (process.env['UDC_VPS_AI_API_KEY'] && process.env['LOVABLE_API_KEY'] ? [process.env['UDC_VPS_AI_API_KEY']] : [])
+  : [...new Set([...(process.env[PROVIDERS[p].env] ?? "").split(/[\s,;]+/).map((k) => k.trim().replace(/^["']|["']$/g, "")).filter(Boolean), ...savedKeysFor(p)])];
 export const rotatingOrder = createKeyRotation();
 export const providerOrder = (Object.keys(PROVIDERS) as ProviderId[]).sort((a, b) => Number(b === "groq") - Number(a === "groq"));
 
@@ -23,13 +25,15 @@ export async function chat(provider: ProviderId, keyIndex: number, model: string
   try {
     const res = await fetch(p.url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      headers: provider === 'vps'
+        ? { "Content-Type": "application/json", Authorization: `Bearer ${process.env['LOVABLE_API_KEY']}`, 'X-Connection-Api-Key': key }
+        : { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       // Groq's reasoning model otherwise spends most of a key's per-minute budget thinking, sometimes leaving no answer.
       body: JSON.stringify({ model: model || p.model, temperature: 1, max_tokens: maxTokens, ...(provider === "groq" ? { reasoning_effort: "low" } : {}), messages: [
-        { role: "system", content: "You write authentic, varied customer reviews and follow instructions exactly. Reply ONLY with a JSON array." },
+        { role: "system", content: provider === 'vps' ? "You write fictional, private AI-generated review drafts, never genuine customer testimonials. Follow instructions exactly. Reply ONLY with a JSON array." : "You write authentic, varied customer reviews and follow instructions exactly. Reply ONLY with a JSON array." },
         { role: "user", content: prompt },
       ] }),
-      ...(background ? {} : { signal: AbortSignal.timeout(90_000) }),
+      ...(background ? {} : { signal: AbortSignal.timeout(provider === 'vps' ? 600_000 : 90_000) }),
     });
     const text = await res.text();
     if (!res.ok) {
@@ -37,6 +41,7 @@ export async function chat(provider: ProviderId, keyIndex: number, model: string
       return { ok: false as const, error: `${p.label} key ${keyIndex + 1} → ${res.status}: request unavailable`, status: res.status };
     }
     const j = JSON.parse(text) as { usage?: { completion_tokens?: number; prompt_tokens?: number }; choices?: { message?: { content?: string; refusal?: string }; finish_reason?: string }[] };
+    if (provider === 'vps' && j.choices?.[0]?.finish_reason === 'length') return { ok: false as const, error: 'VPS Gemma reached its answer limit. Shorten the draft length or brief before resuming.' };
     if (j.choices?.[0]?.message?.refusal || j.choices?.[0]?.finish_reason === 'content_filter') return { ok: false as const, error: 'The provider declined this content.', refusal: true };
     const readyInMs = writingPaceMs({
       limit: Number(res.headers.get("x-ratelimit-limit-tokens")), remaining: Number(res.headers.get("x-ratelimit-remaining-tokens")),
@@ -44,7 +49,7 @@ export async function chat(provider: ProviderId, keyIndex: number, model: string
     });
     return { ok: true as const, content: String(j.choices?.[0]?.message?.content ?? ""), readyInMs };
   } catch (e) {
-    return { ok: false as const, error: `${p.label}: ${e instanceof Error ? e.message : "request failed"}`, unknown: true };
+    return { ok: false as const, error: provider === 'vps' ? 'VPS Gemma was interrupted and may still be processing. No automatic retry was started; check your VPS before resuming.' : `${p.label}: ${e instanceof Error ? e.message : "request failed"}`, unknown: true };
   }
 }
 

@@ -138,7 +138,8 @@ Follow explicit requests within the count limits. perProduct is an integer from 
 export const getKeyLimits = createServerFn({ method: "POST" }).middleware([requireOwner]).handler(async () => {
   const { keysFor, providerOrder, loadSavedKeys } = await import("./ai.server");
   await loadSavedKeys();
-  const slots = providerOrder.flatMap((p) => keysFor(p).map((key) => ({ p, key })));
+  // CPU generation is not a token-allowance probe.
+  const slots = providerOrder.filter((p) => p !== 'vps').flatMap((p) => keysFor(p).map((key) => ({ p, key })));
   const keys: KeyLimit[] = await Promise.all(slots.map(async ({ p, key }) => {
     try {
       const res = await fetch(PROVIDERS[p].url, {
@@ -158,7 +159,8 @@ type In = { provider: ProviderId; keyIndex: number; model: string; prompt: strin
 export const callModel = createServerFn({ method: "POST" })
   .middleware([requireOwner])
   .inputValidator((d: In) => {
-    if (!(d.provider in PROVIDERS) || !d.prompt || d.prompt.length > 20000) throw new Error("Bad input");
+    if (!Object.hasOwn(PROVIDERS, d.provider) || !d.prompt || d.prompt.length > 20000) throw new Error("Bad input");
+    if (d.provider === 'vps' && (d.model !== PROVIDERS.vps.model || d.count !== 1 || d.keyIndex !== 0)) throw new Error('VPS Gemma writes one draft per request with its writer model.');
     return d;
   })
   .handler(async ({ data }) => {
