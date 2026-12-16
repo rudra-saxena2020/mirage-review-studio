@@ -55,5 +55,5 @@ use the editor.
 - Draft library queries refresh independently of background controls, and session headings use the latest save date in Asia/Kolkata while retaining the start date; continuing an older queue must not hide newly saved drafts behind an old date.
 
 - Background execution is retired: keep the managed schedule removed and runtime disabled; retain historical storage and use manual foreground claims for saved queues.
-- VPS Gemma: server-only queued jobs (gateway drops ~1-minute requests); one lane, never resubmitted.
+- VPS Gemma: server-only queued jobs (gateway drops 1-minute requests); one lane, no resubmits.
 - Fill writing requests up to the per-minute token budget: daily quotas are the ceiling.
