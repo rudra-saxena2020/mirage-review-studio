@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Keys added in the app are covered by saved-keys.test.ts; these tests use backend-secret keys only.
 vi.mock('@/lib/saved-keys.server', () => ({ loadSavedKeys: async () => {}, savedKeysFor: () => [] }));
 
@@ -20,6 +20,7 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 vi.mock("@/lib/owner-access", () => ({ requireOwner: {} }));
 
+beforeEach(() => { vi.stubEnv('UDC_VPS_AI_API_KEY', ''); });
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();

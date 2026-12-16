@@ -49,4 +49,15 @@ describe('private VPS writer', () => {
     expect(interrupted).toMatchObject({ ok: false, unknown: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('never uses the VPS for retired scheduled research', async () => {
+    for (const name of ['GROQ_KEYS', 'AIMLAPI_KEYS', 'BYTEZ_KEYS', 'OPENROUTER_KEYS', 'CHUTES_KEYS']) vi.stubEnv(name, '');
+    vi.stubEnv('UDC_VPS_AI_API_KEY', 'synthetic-connection');
+    vi.stubEnv('LOVABLE_API_KEY', 'synthetic-gateway');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { anyChat } = await import('@/lib/ai.server');
+    expect((await anyChat('Synthetic notes', true)).ok).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

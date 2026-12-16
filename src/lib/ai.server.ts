@@ -57,6 +57,7 @@ export async function anyChat(prompt: string, background = false) {
   let rateLimit: { ok: false; error: string; retryAfterMs: number } | undefined;
   await loadSavedKeys();
   for (const p of providerOrder) {
+    if (background && p === 'vps') continue;
     for (const i of rotatingOrder(p, keysFor(p).length)) {
       const r = await chat(p, i, PROVIDERS[p].model, prompt, 3000, background);
       if (r.ok && r.content.trim()) return r;

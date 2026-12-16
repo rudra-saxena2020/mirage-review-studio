@@ -629,6 +629,7 @@ function Atelier() {
                   <Button className="w-full whitespace-normal" disabled={queueLocked || (pendingCount > 0 && foregroundJobs.length === 0)} onClick={generate}>Write now · {foregroundDrafts.toLocaleString()} drafts</Button>
                 </>}
             <KeyLimits />
+            {(keyCounts?.vps ?? 0) > 0 && <p className="text-xs text-muted-foreground">VPS Gemma connected · gemma3:12b writes one private AI draft at a time alongside your other writers. CPU writing can take minutes; Stop waits for the current wave.</p>}
             {queue.length > 0 && (
               <QueueEditor jobs={queue} disabled={queueLocked} onChange={arrangeQueue} onRemove={removeJobs} />
             )}

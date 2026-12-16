@@ -55,3 +55,4 @@ use the editor.
 - Draft library queries refresh independently of background controls, and session headings use the latest save date in Asia/Kolkata while retaining the start date; continuing an older queue must not hide newly saved drafts behind an old date.
 
 - Background execution is retired: keep the managed schedule removed and runtime disabled; retain historical storage and use manual foreground claims for saved queues.
+- VPS Gemma: server-only connector, one draft/lane, ten-minute timeout, no allowance probes or scheduled runs; CPU is slow.
