@@ -17,6 +17,10 @@ export const rotatingOrder = createKeyRotation();
 export const providerOrder = (Object.keys(PROVIDERS) as ProviderId[]).sort((a, b) => Number(b === "groq") - Number(a === "groq"));
 
 const VPS_JOBS_URL = 'https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs';
+const VPS_HEALTH_URL = 'https://connector-gateway.lovable.dev/udc_vps_ai/health';
+const VPS_BUSY = 'VPS Gemma is busy or not answering, so the other writers continue without it. Ask your VPS administrator to check its writing service.';
+const VPS_BUSY_REST_MS = 3 * 60_000;
+const VPS_QUEUED_LIMIT_MS = 3 * 60_000;
 const VPS_INTERRUPTED = 'VPS Gemma was interrupted and may still be processing. No automatic retry was started; check your VPS before resuming.';
 
 /**
@@ -27,6 +31,13 @@ export async function vpsChat(key: string, prompt: string, maxTokens: number, sl
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env['LOVABLE_API_KEY']}`, 'X-Connection-Api-Key': key };
   const deadline = now() + 600_000;
   let jobId = '';
+  // Never add to a queue that is not moving: an unanswered or backed-up server rests this lane and keeps its work.
+  try {
+    const res = await fetch(VPS_HEALTH_URL, { headers, signal: AbortSignal.timeout(10_000) });
+    const health = res.ok ? (await res.json()) as { ok?: boolean; queued_jobs?: number } : {};
+    if (health.ok !== true || Number(health.queued_jobs ?? 0) > 0) return { ok: false as const, error: VPS_BUSY, retryAfterMs: VPS_BUSY_REST_MS };
+  } catch { return { ok: false as const, error: VPS_BUSY, retryAfterMs: VPS_BUSY_REST_MS }; }
+  const submitted = now();
   try {
     const res = await fetch(VPS_JOBS_URL, { method: 'POST', headers, signal: AbortSignal.timeout(30_000), body: JSON.stringify({
       model: 'fast', temperature: 1, max_tokens: maxTokens,
@@ -45,6 +56,8 @@ export async function vpsChat(key: string, prompt: string, maxTokens: number, sl
       if (!res.ok) continue;
       job = (await res.json()) as typeof job;
     } catch { continue; } // A missed status read does not lose the job; read again.
+    // A job still waiting its turn after three minutes means the server is stuck; stop waiting on it.
+    if (job.status === 'queued' && now() - submitted > VPS_QUEUED_LIMIT_MS) return { ok: false as const, error: VPS_BUSY, retryAfterMs: VPS_BUSY_REST_MS };
     if (job.status === 'queued' || job.status === 'running') continue;
     if (job.status !== 'done') return { ok: false as const, error: 'VPS Gemma could not finish this request. Check your VPS before resuming.', unknown: true };
     if (job.finish_reason === 'length') return { ok: false as const, error: 'VPS Gemma reached its answer limit. Shorten the draft length or brief before resuming.' };

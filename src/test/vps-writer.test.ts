@@ -50,6 +50,7 @@ describe('private VPS writer', () => {
     vi.stubEnv('LOVABLE_API_KEY', 'synthetic-gateway');
     const content = '[{"rating":5,"review":"Private sample"}]';
     const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ok: true, queued_jobs: 0 }))
       .mockResolvedValueOnce(Response.json({ job_id: 'abc123', status: 'queued' }))
       .mockResolvedValueOnce(Response.json({ status: 'running' }))
       .mockRejectedValueOnce(new Error('missed status read'))
@@ -58,30 +59,54 @@ describe('private VPS writer', () => {
     const { vpsChat } = await import('@/lib/ai.server');
     const result = await vpsChat('synthetic-connection', 'Write private samples', 1420, async () => {});
     expect(result.ok && result.content).toBe(content);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs');
-    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer synthetic-gateway', 'X-Connection-Api-Key': 'synthetic-connection' }, body: expect.stringContaining('"model":"fast"') });
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs/abc123');
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/health');
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs');
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer synthetic-gateway', 'X-Connection-Api-Key': 'synthetic-connection' }, body: expect.stringContaining('"model":"fast"') });
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs/abc123');
     expect(fetchMock.mock.calls.filter(call => (call[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
   });
 
   it('rejects truncated answers and never resubmits an uncertain job', async () => {
     vi.stubEnv('UDC_VPS_AI_API_KEY', 'synthetic-connection');
     vi.stubEnv('LOVABLE_API_KEY', 'synthetic-gateway');
+    const idle = () => Response.json({ ok: true, queued_jobs: 0 });
     const fetchMock = vi.fn()
+      .mockResolvedValueOnce(idle())
       .mockResolvedValueOnce(Response.json({ job_id: 'abc123' }))
       .mockResolvedValueOnce(Response.json({ status: 'done', text: '[', finish_reason: 'length' }))
+      .mockResolvedValueOnce(idle())
       .mockRejectedValueOnce(new Error('timeout'));
     vi.stubGlobal('fetch', fetchMock);
     const { vpsChat } = await import('@/lib/ai.server');
     expect((await vpsChat('synthetic-connection', 'Sample', 580, async () => {})).ok).toBe(false);
     expect(await vpsChat('synthetic-connection', 'Sample', 580, async () => {})).toMatchObject({ ok: false, unknown: true });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     let clock = 0;
-    const stuck = vi.fn(async (_url: string, init?: RequestInit) => Response.json(init?.method === 'POST' ? { job_id: 'abc123' } : { status: 'running' }));
+    const stuck = vi.fn(async (url: string, init?: RequestInit) => url.endsWith('/health') ? idle() : Response.json(init?.method === 'POST' ? { job_id: 'abc123' } : { status: 'running' }));
     vi.stubGlobal('fetch', stuck);
     expect(await vpsChat('synthetic-connection', 'Sample', 580, async ms => { clock += ms; }, () => clock)).toMatchObject({ ok: false, unknown: true });
     expect(stuck.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
+  });
+
+  it('rests the VPS lane instead of adding to a queue that is backed up, silent or not moving', async () => {
+    vi.stubEnv('UDC_VPS_AI_API_KEY', 'synthetic-connection');
+    vi.stubEnv('LOVABLE_API_KEY', 'synthetic-gateway');
+    const { vpsChat } = await import('@/lib/ai.server');
+    const backedUp = vi.fn(async () => Response.json({ ok: true, queued_jobs: 3 }));
+    vi.stubGlobal('fetch', backedUp);
+    expect(await vpsChat('synthetic-connection', 'Sample', 580, async () => {})).toMatchObject({ ok: false, retryAfterMs: 180_000 });
+    expect(backedUp).toHaveBeenCalledTimes(1);
+    const silent = vi.fn(async () => { throw new Error('timeout'); });
+    vi.stubGlobal('fetch', silent);
+    expect(await vpsChat('synthetic-connection', 'Sample', 580, async () => {})).toMatchObject({ ok: false, retryAfterMs: 180_000 });
+    expect(silent).toHaveBeenCalledTimes(1);
+    let clock = 0;
+    const neverStarts = vi.fn(async (url: string, init?: RequestInit) => url.endsWith('/health') ? Response.json({ ok: true, queued_jobs: 0 }) : Response.json(init?.method === 'POST' ? { job_id: 'abc123' } : { status: 'queued' }));
+    vi.stubGlobal('fetch', neverStarts);
+    expect(await vpsChat('synthetic-connection', 'Sample', 580, async ms => { clock += ms; }, () => clock)).toMatchObject({ ok: false, retryAfterMs: 180_000 });
+    expect(clock).toBeLessThan(200_000);
+    expect(neverStarts.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
   });
 
   it('never uses the VPS for retired scheduled research', async () => {

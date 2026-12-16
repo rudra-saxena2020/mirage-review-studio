@@ -411,6 +411,8 @@ function Atelier() {
       if (vpsSlot && vps.batch && vps.result) {
         const outcome = merge(vpsSlot, vps.batch, vps.result, newDrafts);
         if (outcome === "limited" || outcome === "rejected" || outcome === "error") pending.push(...vps.batch);
+        // A resting VPS counts as a limit, so a run with every other key spent still ends instead of circling.
+        if (outcome === "limited") { rateLimited = true; if (!vps.result.ok) setNote(vps.result.error); }
         if (outcome === "written") vps.fails = 0;
         else if (outcome === "error" || outcome === "empty") {
           vps.fails++;
