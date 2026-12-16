@@ -17,8 +17,8 @@ describe('private VPS writer', () => {
     groq.availableAt = 60_000;
     const fill = takeWritingWave(wave.remaining, slots, wave.nextTurn, 0, 20);
     expect(fill.requests.filter(r => r.slot.p === 'vps')).toHaveLength(1);
-    expect(fill.requests[0]?.batch).toHaveLength(4);
-    expect(fill.remaining).toHaveLength(16);
+    expect(fill.requests[0]?.batch).toHaveLength(12);
+    expect(fill.remaining).toHaveLength(8);
   });
 
   it('requires both gateway credentials and exposes a single slot', async () => {
