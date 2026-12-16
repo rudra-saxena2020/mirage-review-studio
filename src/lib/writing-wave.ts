@@ -31,8 +31,8 @@ export function nextWritingFailures(current: number, failedBatches: number, wrot
  * repeats the whole prompt, so fuller requests yield more drafts per day; beyond this, drafts get shorter.
  */
 export const MAX_WRITING_BATCH = 20;
-/** A measured 12-draft queued job finished within the ten-minute deadline without truncation. */
-export const VPS_WRITING_BATCH = 12;
+/** Measured on the tuned VPS: a 20-draft queued job returns in about two and a half minutes, well inside the deadline. */
+export const VPS_WRITING_BATCH = 20;
 
 /** Output allowance for one writing request; providers reserve it against the per-minute budget up front. */
 export function writingMaxTokens(count: number) {

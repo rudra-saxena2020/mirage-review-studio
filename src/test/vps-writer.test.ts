@@ -1,3 +1,4 @@
+import { parseDraftOutput } from '@/lib/draft-writing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sideWriterShouldStart, takeSideBatch, takeWritingWave } from '@/lib/writing-wave';
 
@@ -13,15 +14,15 @@ describe('private VPS writer', () => {
     expect(takeWritingWave(pending, [{ p: 'vps', dead: false }], 0, 0, 20).requests).toEqual([]);
   });
 
-  it('gives the VPS 12 drafts of one product from the end of the queue, beside the waves', () => {
+  it('gives the VPS 20 drafts of one product from the end of the queue, beside the waves', () => {
     const pending = [
       ...Array.from({ length: 30 }, () => ({ product: 'First', rating: 5 })),
       ...Array.from({ length: 30 }, (_, i) => ({ product: 'Last', rating: i % 2 ? 5 : 4 })),
     ];
     const side = takeSideBatch(pending);
-    expect(side.batch).toHaveLength(12);
+    expect(side.batch).toHaveLength(20);
     expect(side.batch.every(r => r.product === 'Last')).toBe(true);
-    expect(side.remaining).toHaveLength(48);
+    expect(side.remaining).toHaveLength(40);
     expect(pending).toHaveLength(60);
     const wave = takeWritingWave(side.remaining, [{ p: 'groq', dead: false }], 0, 0, 20);
     expect(wave.requests[0]?.batch.every(r => r.product === 'First')).toBe(true);
@@ -64,7 +65,7 @@ describe('private VPS writer', () => {
     expect(fetchMock.mock.calls[1]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs');
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer synthetic-gateway', 'X-Connection-Api-Key': 'synthetic-connection' }, body: expect.stringContaining('"model":"fast"') });
     const request = JSON.parse(String((fetchMock.mock.calls[1]?.[1] as RequestInit).body));
-    expect(request.json_output).toBe(true);
+    expect(request.json_output).toBe(false);
     expect(request.prompt).toContain('"reviews" property containing the requested array');
     expect(fetchMock.mock.calls[2]?.[0]).toBe('https://connector-gateway.lovable.dev/udc_vps_ai/generate/jobs/abc123');
     expect(fetchMock.mock.calls.filter(call => (call[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
@@ -121,5 +122,12 @@ describe('private VPS writer', () => {
     const { anyChat } = await import('@/lib/ai.server');
     expect((await anyChat('Synthetic notes', true)).ok).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('repairs a string closed with a curly quote instead of losing the whole batch', () => {
+    const answer = '{"reviews":[{"rating":5,"name":"A","heading":"Lovely","review":"Got it from Mirage, love it.\u201D},{"rating":4,"name":"B","heading":"Good","review":"She said \u201Cnice\u201D and i agree."}]}';
+    const drafts = parseDraftOutput(answer);
+    expect(drafts.map(d => d.review)).toEqual(['Got it from Mirage, love it.', 'She said \u201Cnice\u201D and i agree.']);
+    expect(parseDraftOutput('[{"rating":5,"review":"cut off')).toEqual([]);
   });
 });

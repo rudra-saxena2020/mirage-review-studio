@@ -29,6 +29,8 @@ ${banned.length ? `NEVER use these words/phrases or anything with the same meani
 export function parseDraftOutput(content: string) {
   const match = content.match(/\[[\s\S]*\]/);
   if (!match) return [];
-  try { return z.array(z.object({ rating: z.coerce.number(), name: z.string().optional(), heading: z.string().optional(), review: z.string().min(1) })).parse(JSON.parse(match[0])); } catch { return []; }
+  const read = (json: string) => z.array(z.object({ rating: z.coerce.number(), name: z.string().optional(), heading: z.string().optional(), review: z.string().min(1) })).parse(JSON.parse(json));
+  // Small models sometimes close a string with a curly quote, which breaks the whole batch; repair only that, then give up.
+  try { return read(match[0]); } catch { try { return read(match[0].replace(/[\u201C\u201D](\s*[,}\]])/g, '"$1')); } catch { return []; } }
 }
 export const hasBanned = (text: string, banned: string[]) => { const lower = text.toLowerCase(); return /https?:|www\.|\.store|\.com|\.in\b/.test(lower) || banned.some(word => word && lower.includes(word.toLowerCase())); };

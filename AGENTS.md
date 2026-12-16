@@ -55,5 +55,5 @@ use the editor.
 - Draft library queries refresh independently of background controls, and session headings use the latest save date in Asia/Kolkata while retaining the start date; continuing an older queue must not hide newly saved drafts behind an old date.
 
 - Background execution is retired: keep the managed schedule removed and runtime disabled; retain historical storage and use manual foreground claims for saved queues.
-- VPS: queued JSON jobs, no resubmits; one lane beside fast waves, work stays pending.
+- VPS: queued plain-text jobs (JSON mode aborts long answers), no resubmits; one lane beside fast waves.
 - Fill writing requests up to the per-minute token budget: daily quotas are the ceiling.
