@@ -28,6 +28,17 @@ afterEach(() => {
 });
 
 describe("automatic AI requests", () => {
+  it("returns Bytez's explicit server failure for isolated writing recovery without resubmitting", async () => {
+    vi.stubEnv("BYTEZ_KEYS", "fixture-bytez");
+    const fetchMock = vi.fn(async () => new Response("unavailable", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { chat } = await import("@/lib/ai.server");
+    const { retireUnavailableWriter } = await import("@/lib/writing-wave");
+    const result = await chat("bytez", 0, "", "Synthetic private draft");
+    expect(result).toMatchObject({ ok: false, status: 500 });
+    expect(!result.ok && retireUnavailableWriter({ dead: false }, result)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it("tries independent Groq slots before other providers and uses the earliest reset after exhaustion", async () => {
     for (const name of ["BYTEZ_KEYS", "OPENROUTER_KEYS", "CHUTES_KEYS"]) vi.stubEnv(name, "");
     vi.stubEnv("GROQ_KEYS", "fixture-one,fixture-two");

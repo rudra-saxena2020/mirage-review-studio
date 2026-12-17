@@ -22,7 +22,7 @@ import { CsvDownload } from "@/components/csv-download";
 import { normalizeReviewCount, reviewCountSchema } from "@/lib/direct-brief";
 import { supabase } from "@/integrations/supabase/client";
 import { acceptDraft, loadDraftHistory, newGenerationRun, productResearchKey, reuseProductResearch } from "@/lib/generation-state";
-import { coolWritingSlot, isKeyRejection, MAX_STALLED_WRITING_WAVES, MAX_WRITING_BATCH, writingBatchSize, nextStalledWaves, nextWritingFailures, paceWritingSlot, runWritingWave, sideWriterShouldStart, takeSideBatch, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
+import { coolWritingSlot, isKeyRejection, retireUnavailableWriter, MAX_STALLED_WRITING_WAVES, MAX_WRITING_BATCH, writingBatchSize, nextStalledWaves, nextWritingFailures, paceWritingSlot, runWritingWave, sideWriterShouldStart, takeSideBatch, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
 import { buildPrompt, parseDraftOutput as parse, hasBanned } from '@/lib/draft-writing';
 import { providerModels } from '@/lib/ai-providers';
 
@@ -340,6 +340,7 @@ function Atelier() {
       if (!r.ok) {
         if ("retryAfterMs" in r && typeof r.retryAfterMs === "number") { coolWritingSlot(s, r.retryAfterMs); return "limited" as const; }
         if (isKeyRejection(r)) { s.dead = true; return "rejected" as const; }
+        if (retireUnavailableWriter(s, r)) return "unavailable" as const;
         return "error" as const;
       }
       const product = batch[0]?.product;
@@ -383,7 +384,7 @@ function Atelier() {
         }
         const readySlot = await waitForWritingSlot(slots, () => stop.current, seconds => setProgress(`Every key is at its limit — Rudra resumes automatically in ${seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`}`));
         if (!readySlot) {
-          if (!stop.current) setNote("Writing paused after waiting 15 minutes for a key to become ready — your keys have likely used their daily allowance. Your progress is saved; resume later or add keys from more accounts.");
+          if (!stop.current && slots.some((s) => !s.dead)) setNote("Writing paused after waiting 15 minutes for a key to become ready — your keys have likely used their daily allowance. Your progress is saved; resume later or add keys from more accounts.");
           break;
         }
         continue;
@@ -404,13 +405,18 @@ function Atelier() {
         const outcome = merge(s, batch, r, newDrafts);
         if (outcome === "limited") { retryFirst.push(...batch); rateLimited = true; }
         else if (outcome === "rejected") { pending.push(...batch); failedBatches++; }
+        else if (outcome === "unavailable") {
+          retryFirst.push(...batch);
+          setNote(`${PROVIDERS[s.p].label} is temporarily unavailable and has been skipped for this run. Other working writers continue; your drafts are kept.`);
+        }
         else if (outcome === "error") { pending.push(...batch); if (!r.ok) setNote(r.error); halted = true; }
         else if (outcome === "empty") failedBatches++;
       }
       // A finished VPS job joins this checkpoint; its failures rest that lane and never stop the fast writers.
       if (vpsSlot && vps.batch && vps.result) {
         const outcome = merge(vpsSlot, vps.batch, vps.result, newDrafts);
-        if (outcome === "limited" || outcome === "rejected" || outcome === "error") pending.push(...vps.batch);
+        if (outcome === "limited" || outcome === "rejected" || outcome === "unavailable" || outcome === "error") pending.push(...vps.batch);
+        if (outcome === "unavailable") setNote("VPS Gemma is temporarily unavailable and has been skipped for this run. Other working writers continue; your drafts are kept.");
         // A resting VPS counts as a limit, so a run with every other key spent still ends instead of circling.
         if (outcome === "limited") { rateLimited = true; if (!vps.result.ok) setNote(vps.result.error); }
         if (outcome === "written") vps.fails = 0;
@@ -439,7 +445,7 @@ function Atelier() {
     const complete = !stop.current && pending.length === 0;
     await saveProgress(job, complete ? "done" : "stopped", written, [...pending]);
     if (!complete && fails >= 80) setNote("Rudra couldn't finish the remaining reviews. Your completed reviews are kept; adjust the brief before trying again.");
-    if (!complete && !stop.current && !slots.some((s) => !s.dead)) setNote("Writing paused because every key used in this run was rejected for credentials, credits or access. This does not mean your saved keys are missing. Your progress is saved; no retry is running.");
+    if (!complete && !stop.current && !slots.some((s) => !s.dead)) setNote("Writing paused because no working writer remains in this run: services were unavailable or keys were rejected for credentials, credits or access. Your progress is saved; no retry is running. Resume later to check them again.");
     return complete;
   }
 

@@ -1,10 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { coolWritingSlot, MAX_PARALLEL_WRITING, MAX_WRITING_BATCH, writingBatchSize, MAX_STALLED_WRITING_WAVES, nextStalledWaves, nextWritingFailures, paceWritingSlot, writingMaxTokens, writingPaceMs, runWritingWave, takeWritingWave, waitForWritingSlot, type WritingSlot } from "@/lib/writing-wave";
+import { coolWritingSlot, retireUnavailableWriter, MAX_PARALLEL_WRITING, MAX_WRITING_BATCH, writingBatchSize, MAX_STALLED_WRITING_WAVES, nextStalledWaves, nextWritingFailures, paceWritingSlot, writingMaxTokens, writingPaceMs, runWritingWave, takeWritingWave, waitForWritingSlot, type WritingSlot } from "@/lib/writing-wave";
 
 const slots = Array.from({ length: 6 }, (_, id) => ({ id, dead: false }));
 const ratings = (count: number) => Array.from({ length: count }, (_, id) => ({ product: `Product ${id % 2}`, rating: 5 }));
 
 describe("parallel writing waves", () => {
+  it("skips Bytez's explicit 500 and gives its remaining ratings to Groq exactly once", () => {
+    const keys = [{ p: "bytez", dead: false }, { p: "groq", dead: false }];
+    const pending = ratings(4);
+    const first = takeWritingWave(pending, keys, 0);
+    const failed = first.requests.find(request => request.slot.p === "bytez");
+    if (!failed) throw new Error("Expected Bytez request");
+    expect(retireUnavailableWriter(failed.slot, { status: 500 })).toBe(true);
+    const next = takeWritingWave([...failed.batch, ...first.remaining], keys, first.nextTurn);
+    expect(next.requests.map(request => request.slot.p)).toEqual(["groq"]);
+    expect(next.requests.flatMap(request => request.batch)).toEqual(failed.batch);
+    expect(keys[1]?.dead).toBe(false);
+    expect(takeWritingWave(pending, [failed.slot], 0).requests).toEqual([]);
+  });
+  it("never retries unknown outcomes or treats credential and request limits as server outages", () => {
+    for (const result of [{ unknown: true }, { status: 502, unknown: true }, { status: 400 }, { status: 401 }, { status: 429 }]) {
+      const slot = { dead: false };
+      expect(retireUnavailableWriter(slot, result)).toBe(false);
+      expect(slot.dead).toBe(false);
+    }
+    for (const status of [500, 502, 503, 504]) expect(retireUnavailableWriter({ dead: false }, { status })).toBe(true);
+  });
   it("switches a rate-limited batch to another key without waiting or losing work", async () => {
     const keys = [{ id: 0, p: "groq", dead: false, availableAt: 0 }, { id: 1, p: "groq", dead: false, availableAt: 0 }];
     const pending = ratings(1);

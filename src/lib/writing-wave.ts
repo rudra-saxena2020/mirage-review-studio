@@ -8,9 +8,16 @@ export function coolWritingSlot(slot: WritingSlot, retryAfterMs: number, now = D
   slot.availableAt = now + delay;
 }
 
-/** A key the provider refuses outright (bad credentials, no credits, no access, or a shut account) is retired for the run; other failures stop it. */
+/** A key the provider refuses outright is retired for the run; this is separate from a service outage. */
 export function isKeyRejection(result: { error: string; rejected?: boolean }) {
   return result.rejected === true || /→ 40[1-4]/.test(result.error);
+}
+
+/** Explicit server failures disable only this slot until Resume; never replay an unknown request outcome. */
+export function retireUnavailableWriter(slot: WritingSlot, result: { error?: string; status?: number; unknown?: boolean }) {
+  if (result.unknown || typeof result.status !== "number" || result.status < 500 || result.status > 599) return false;
+  slot.dead = true;
+  return true;
 }
 
 export const MAX_STALLED_WRITING_WAVES = 10;
