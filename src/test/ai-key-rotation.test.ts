@@ -47,6 +47,22 @@ describe("automatic AI requests", () => {
     expect(await researchInternal({ ...data, instructions: 'New priorities' }, db, 'fixture-owner')).toMatchObject({ ok: true, dossier: 'Useful saved product notes' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+  it("answers with the provider's second model when every key has used up the first model's allowance", async () => {
+    for (const name of ['AIMLAPI_KEYS', 'BYTEZ_KEYS', 'OPENROUTER_KEYS', 'CHUTES_KEYS']) vi.stubEnv(name, '');
+    vi.stubEnv('GROQ_KEYS', 'fixture-one,fixture-two');
+    const models: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+      const model = String((JSON.parse(init.body) as { model: string }).model);
+      models.push(model);
+      return model.endsWith('120b')
+        ? new Response('{"error":{"message":"Please try again in 14m24s."}}', { status: 429 })
+        : Response.json({ choices: [{ message: { content: '[1]' } }] });
+    }));
+    const { anyChat } = await import('@/lib/ai.server');
+    expect(await anyChat('prompt')).toMatchObject({ ok: true, content: '[1]' });
+    expect(models).toEqual(['openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+  });
+
   it("returns Bytez's explicit server failure for isolated writing recovery without resubmitting", async () => {
     vi.stubEnv("BYTEZ_KEYS", "fixture-bytez");
     const fetchMock = vi.fn(async () => new Response("unavailable", { status: 500 }));
@@ -74,7 +90,8 @@ describe("automatic AI requests", () => {
       settings: { length: "mixed" as const, emoji: "none" as const, names: "anonymous" as const, headings: "never" as const, storeName: "Mirage" },
     };
     const result = await planDirectBrief({ data: { instruction: "One private draft", products: ["Sample"], current } });
-    expect(attempted).toEqual(["Bearer fixture-one", "Bearer fixture-two", "Bearer fixture-other"]);
+    // Groq keys are tried once per Groq model (rotation continues between models) before any other provider.
+    expect(attempted).toEqual(["Bearer fixture-one", "Bearer fixture-two", "Bearer fixture-two", "Bearer fixture-one", "Bearer fixture-other"]);
     expect(result.ok).toBe(false);
     expect("retryAfterMs" in result && result.retryAfterMs).toBe(17000);
   });

@@ -108,8 +108,12 @@ export async function anyChat(prompt: string, background = false, accepts = (con
   await loadSavedKeys();
   for (const p of providerOrder) {
     if (background && p === 'vps') continue;
-    for (const i of rotatingOrder(p, keysFor(p).length)) {
-      const r = await chat(p, i, PROVIDERS[p].model, prompt, 3000, background);
+    // Each model has its own daily allowance, so a key spent on the primary model can still answer with the next.
+    const refused = new Set<number>(); // a key its service refuses outright is refused for every model
+    for (const model of PROVIDERS[p].models) for (const i of rotatingOrder(p, keysFor(p).length)) {
+      if (refused.has(i)) continue;
+      const r = await chat(p, i, model, prompt, 3000, background);
+      if (!r.ok && "status" in r && r.status >= 400 && r.status < 500) refused.add(i);
       if (r.ok && accepts(r.content)) return r;
       // A definite key rejection (no credits, no access) falls through to the next key; only uncertain outcomes stop.
       if (background && !r.ok && ("unknown" in r || "refusal" in r)) return r;
