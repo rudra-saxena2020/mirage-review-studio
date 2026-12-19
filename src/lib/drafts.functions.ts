@@ -28,8 +28,6 @@ export const claimDraftJob = createServerFn({ method: 'POST' }).middleware([requ
 export const loadDraftWorkspace = createServerFn({ method: 'GET' }).middleware([requireOwner]).handler(async ({ context }) => {
   const { data, error } = await context.supabase.from('private_jobs').select('snapshot, progress, state, background, run_selected').order('queue_position', { ascending: true }).order('created_at', { ascending: true }).order('id', { ascending: true });
   if (error) throw new Error('Your saved queue could not be opened.');
-  const { data: researchRows, error: researchError } = await context.supabase.from('private_product_research').select('product_key, dossier');
-  if (researchError) throw new Error('Your saved product research could not be opened.');
   const jobs = (data ?? []).map(row => ({
     ...resumedJob({
       ...savedJobSnapshotSchema.parse(row.snapshot),
@@ -37,8 +35,15 @@ export const loadDraftWorkspace = createServerFn({ method: 'GET' }).middleware([
     }),
     runSelected: row.run_selected,
   }));
-  return { jobs, research: Object.fromEntries((researchRows ?? []).map(row => [row.product_key, row.dossier])) as Record<string, string> };
+  return { jobs };
 });
+export const listProductResearch = createServerFn({ method: 'POST' }).middleware([requireOwner])
+  .inputValidator(z.object({ offset: z.number().int().min(0) })).handler(async ({ data, context }) => {
+    const { data: rows, error } = await context.supabase.from('private_product_research').select('product_key, dossier')
+      .order('product_key', { ascending: true }).range(data.offset, data.offset + 999);
+    if (error) throw new Error('Your saved product research could not be opened.');
+    return rows ?? [];
+  });
 export const configureDraftQueue = createServerFn({ method: 'POST' }).middleware([requireOwner]).inputValidator(queueConfigurationSchema).handler(async ({ data, context }) => {
   const { error } = await context.supabase.rpc('configure_private_queue', { p_jobs: json(data) });
   if (error) throw new Error('Queue changes could not be saved. Stop any active writing, reload and try again.');

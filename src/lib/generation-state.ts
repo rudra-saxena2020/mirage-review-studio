@@ -43,3 +43,48 @@ export function reuseProductResearch<T extends { name: string }>(products: T[], 
     return dossier ? { ...product, dossier, state: 'done' as const } : product;
   });
 }
+
+/** Read to an empty page: the Cloud row cap can be lower than the requested page size. */
+export async function loadProductResearch(fetchPage: (offset: number) => Promise<{ product_key: string; dossier: string }[]>) {
+  const research: Record<string, string> = {};
+  let offset = 0;
+  for (;;) {
+    const rows = await fetchPage(offset);
+    if (!rows.length) return research;
+    for (const row of rows) if (row.dossier.trim()) research[row.product_key] = row.dossier;
+    offset += rows.length;
+  }
+}
+
+/** Replay the same idempotent checkpoint on transport loss, never a rejected claim. */
+export async function retryCheckpoint<T>(request: () => Promise<T>, sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await request(); }
+    catch (error) {
+      if (attempt >= 2 || !(error instanceof Error) || !/failed to fetch|network|load failed|connection|timeout/i.test(error.message)) throw error;
+      await sleep(1000 * (attempt + 1));
+    }
+  }
+}
+
+/** A nonempty JSON response is not necessarily usable research. */
+export function parseProductResearch(content: string): string | null {
+  try {
+    const match = content.match(/\[[\s\S]*\]|\{[\s\S]*\}/);
+    let value: unknown = JSON.parse(match?.[0] ?? content);
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const wrapper = value as Record<string, unknown>;
+      value = wrapper['research'] ?? wrapper['reviews'] ?? value;
+    }
+    const object: unknown = Array.isArray(value) ? value[0] : value;
+    if (!object || typeof object !== 'object' || Array.isArray(object)) return null;
+    const row = object as Record<string, unknown>;
+    const lines: string[] = [];
+    for (const [key, label] of [['summary', ''], ['materials', 'Materials: '], ['size_fit', 'Size/fit: '], ['details', 'Details: '], ['praise', 'Possible praise themes: '], ['gripes', 'Possible complaint themes: ']]) {
+      const item = key ? row[key] : undefined;
+      const text = typeof item === 'string' ? item.trim() : Array.isArray(item) ? item.filter((x): x is string => typeof x === 'string' && !!x.trim()).join('; ') : '';
+      if (text) lines.push(`${label}${text}`);
+    }
+    return lines.length ? lines.join('\n') : null;
+  } catch { return null; }
+}

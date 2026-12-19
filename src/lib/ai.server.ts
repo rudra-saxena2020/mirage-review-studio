@@ -4,7 +4,7 @@ import { PROVIDERS, type ProviderId } from './ai-providers';
 import { retryDelay } from './request-retry';
 import { createKeyRotation } from './key-rotation';
 import { writingPaceMs } from './writing-wave';
-import { productResearchKey } from './generation-state';
+import { parseProductResearch, productResearchKey } from './generation-state';
 import { loadSavedKeys, savedKeysFor } from './saved-keys.server';
 
 export { loadSavedKeys };
@@ -103,14 +103,14 @@ export async function chat(provider: ProviderId, keyIndex: number, model: string
   }
 }
 
-export async function anyChat(prompt: string, background = false) {
+export async function anyChat(prompt: string, background = false, accepts = (content: string) => !!content.trim()) {
   let rateLimit: { ok: false; error: string; retryAfterMs: number } | undefined;
   await loadSavedKeys();
   for (const p of providerOrder) {
     if (background && p === 'vps') continue;
     for (const i of rotatingOrder(p, keysFor(p).length)) {
       const r = await chat(p, i, PROVIDERS[p].model, prompt, 3000, background);
-      if (r.ok && r.content.trim()) return r;
+      if (r.ok && accepts(r.content)) return r;
       // A definite key rejection (no credits, no access) falls through to the next key; only uncertain outcomes stop.
       if (background && !r.ok && ("unknown" in r || "refusal" in r)) return r;
       const retryAfterMs = !r.ok && "retryAfterMs" in r ? r.retryAfterMs : 0;
@@ -127,29 +127,20 @@ export async function researchInternal(data: { name: string; brand: string; info
     const { data: saved, error: readError } = await db.from('private_product_research')
       .select('dossier').eq('user_id', userId).eq('product_key', productKey).maybeSingle();
     if (readError) return { ok: false as const, error: "Your saved product research could not be opened. Please try again." };
-    if (saved) return { ok: true as const, dossier: saved.dossier, readyInMs: 0 };
+    if (saved?.dossier.trim()) return { ok: true as const, dossier: saved.dossier, readyInMs: 0 };
     const prompt = `Research this luxury product so it can be described accurately in customer reviews.
 Product: ${data.brand ? data.brand + " " : ""}${data.name}
 Store description (may be empty): ${data.info || "—"}
 Research priorities: ${data.instructions || "Materials, size, practical details and fit."}
 Return ONLY a JSON array with ONE object: [{"summary":"1 sentence what it is","materials":"...","size_fit":"...","details":["5-7 concrete details: hardware, closure, colours, logo, lining, comfort, capacity"],"praise":["3 things owners love"],"gripes":["3 realistic minor complaints"]}]
-Be specific and factual; if unsure, describe what is typical for this model.`;
-    const result = await anyChat(prompt, background);
+Use only supplied or confidently known product details. Mark uncertain details as unknown; do not invent materials, dimensions or customer experiences.`;
+    const result = await anyChat(prompt, background, content => parseProductResearch(content) !== null);
     if (!result.ok) return result;
-    const out = result.content;
-    const m = out.match(/\[[\s\S]*\]|\{[\s\S]*\}/);
-    let dossier: string;
-    try {
-      const v = JSON.parse(m?.[0] ?? "") as { summary?: string; materials?: string; size_fit?: string; details?: string[]; praise?: string[]; gripes?: string[] } | { summary?: string; materials?: string; size_fit?: string; details?: string[]; praise?: string[]; gripes?: string[] }[];
-      const o = Array.isArray(v) ? v[0] : v;
-      if (!o) throw new Error("Empty research");
-      const lines = [o.summary, o.materials && `Materials: ${o.materials}`, o.size_fit && `Size/fit: ${o.size_fit}`, o.details?.length && `Details: ${o.details.join("; ")}`, o.praise?.length && `Owners love: ${o.praise.join("; ")}`, o.gripes?.length && `Minor gripes: ${o.gripes.join("; ")}`].filter(Boolean);
-      dossier = lines.join("\n");
-    } catch { dossier = out.slice(0, 1500); }
-    if (!dossier.trim()) return { ok: false as const, error: "Rudra returned empty research. Please retry this product." };
+    const dossier = parseProductResearch(result.content);
+    if (!dossier) return { ok: false as const, error: "No writer returned usable product research. Your completed notes are kept; no retry is running." };
     const { error: saveError } = await db.from('private_product_research').upsert({
       user_id: userId, product_key: productKey, product_name: data.name, dossier,
-    }, { onConflict: 'user_id,product_key', ignoreDuplicates: true });
+    }, { onConflict: 'user_id,product_key', ignoreDuplicates: !saved });
     if (saveError) return { ok: false as const, error: "Product research could not be saved. Please try again." };
     return { ok: true as const, dossier, readyInMs: result.readyInMs };
 }

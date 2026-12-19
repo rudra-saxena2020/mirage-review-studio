@@ -21,7 +21,7 @@ import { draftExportRows, resumedJob, type DraftJob, type CatalogProductRef } fr
 import { CsvDownload } from "@/components/csv-download";
 import { normalizeReviewCount, reviewCountSchema } from "@/lib/direct-brief";
 import { supabase } from "@/integrations/supabase/client";
-import { acceptDraft, loadDraftHistory, newGenerationRun, productResearchKey, reuseProductResearch } from "@/lib/generation-state";
+import { acceptDraft, loadDraftHistory, newGenerationRun, productResearchKey, reuseProductResearch, retryCheckpoint } from "@/lib/generation-state";
 import { coolWritingSlot, isKeyRejection, retireUnavailableWriter, MAX_STALLED_WRITING_WAVES, MAX_WRITING_BATCH, writingBatchSize, nextStalledWaves, nextWritingFailures, paceWritingSlot, runWritingWave, sideWriterShouldStart, takeSideBatch, takeWritingWave, waitForWritingSlot } from "@/lib/writing-wave";
 import { buildPrompt, parseDraftOutput as parse, hasBanned } from '@/lib/draft-writing';
 import { providerModels } from '@/lib/ai-providers';
@@ -257,7 +257,7 @@ function Atelier() {
     if (!claim || claim.jobId !== job.id) throw new Error('This session does not own the queue claim.');
     const checkpointId = unsavedCheckpoint.current?.job.id === job.id ? unsavedCheckpoint.current.checkpointId : crypto.randomUUID();
     unsavedCheckpoint.current = { job, state, written, remaining, drafts, checkpointId };
-    const saved = await checkpoint({ data: { id: job.id, token: claim.token, revision: claim.revision, checkpointId, progress: { state, written, remaining }, drafts } });
+    const saved = await retryCheckpoint(() => checkpoint({ data: { id: job.id, token: claim.token, revision: claim.revision, checkpointId, progress: { state, written, remaining }, drafts } }));
     foregroundClaim.current = { ...claim, revision: saved.revision };
     unsavedCheckpoint.current = null;
     patchJob(job.id, { state, written, remaining });
@@ -310,13 +310,14 @@ function Atelier() {
     const slots = [...ids].sort((a, b) => Number(b === "groq") - Number(a === "groq")).flatMap((p) => providerModels(p).flatMap((model) => Array.from({ length: counts?.[p] ?? 0 }, (_, keyIndex) => ({ p, keyIndex, model, dead: false, availableAt: 0 }))));
     if (!slots.length) { setNote("Rudra isn't set up yet."); return false; }
     await createJob({ data: job });
+    // Research may take longer than the ten-minute writing lease. Claim only after it is ready.
+    const ready = await researchAll(job.products, job.brand, job.research, job.productContext);
+    if (!ready || stop.current) return false;
     const claimed = await claimJob({ data: job.id });
     foregroundClaim.current = { jobId: job.id, token: claimed.token, revision: claimed.revision };
     job = { ...job, ...claimed.progress };
     const pending = job.remaining ? [...job.remaining] : job.products.flatMap((product) => planRatings(job.perProduct).map((rating) => ({ product, rating })));
     await saveProgress(job, "running", job.written, [...pending]);
-    const ready = await researchAll(job.products, job.brand, job.research, job.productContext);
-    if (!ready || stop.current) { await saveProgress(job, "stopped", job.written, [...pending]); return false; }
     setBusy("writing");
     const accepted = acceptedRef.current;
     const totalN = job.products.length * job.perProduct;

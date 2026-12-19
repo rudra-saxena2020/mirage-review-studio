@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceptDraft, newGenerationRun, productResearchKey, reuseProductResearch } from '@/lib/generation-state';
+import { acceptDraft, newGenerationRun, productResearchKey, reuseProductResearch, loadProductResearch, parseProductResearch, retryCheckpoint } from '@/lib/generation-state';
 
 const draft = { id: '821226f0-38bc-4a55-b3b3-cda0788a8001', product: 'Le Bambino', brand: 'Jacquemus', rating: 5, heading: 'Compact companion', review: 'The small bag comfortably holds my essentials for a dinner out.', name: 'Customer', model: 'test' };
 
@@ -34,6 +34,18 @@ describe('new writing results', () => {
 });
 
 describe('completed product research', () => {
+  it('restores more than 1000 notes, including short capped pages, without repeat research', async () => {
+    const rows = Array.from({ length: 1121 }, (_, i) => ({ product_key: productResearchKey(`Product ${i}`, 'Brand'), dossier: `Saved notes ${i}` }));
+    const offsets: number[] = [];
+    const notes = await loadProductResearch(async offset => { offsets.push(offset); return rows.slice(offset, offset + 700); });
+    expect(offsets).toEqual([0, 700, 1121]);
+    expect(Object.keys(notes)).toHaveLength(1121);
+    expect(reuseProductResearch([{ name: 'Product 1120' }], 'Brand', notes)[0]).toMatchObject({ state: 'done', dossier: 'Saved notes 1120' });
+  });
+  it('accepts usable wrapped research and rejects empty or unrelated answers', () => {
+    expect(parseProductResearch('{"reviews":[{"summary":"A small bag","details":["Zip closure"]}]}')).toBe('A small bag\nDetails: Zip closure');
+    for (const text of ['', '[]', '[{}]', '{"reviews":[]}', '{"rating":5}', 'not JSON']) expect(parseProductResearch(text)).toBeNull();
+  });
   it('reuses notes for the same product after restoring a different product list', () => {
     const key = productResearchKey('Le Bambino', 'Jacquemus');
     const restored = reuseProductResearch([{ name: 'Jacquemus Le Bambino', info: '' }], '', { [key]: 'Saved product details' });
@@ -42,6 +54,27 @@ describe('completed product research', () => {
   it('does not reuse notes for another product or brand', () => {
     const restored = reuseProductResearch([{ name: 'Le Bambino' }], 'Other brand', { [productResearchKey('Le Bambino', 'Jacquemus')]: 'Saved notes' });
     expect(restored[0]).not.toHaveProperty('dossier');
+  });
+});
+describe('checkpoint transport recovery', () => {
+  it('replays the same checkpoint after a lost reply, without generating another ID', async () => {
+    const payload = { checkpointId: 'same-checkpoint', revision: 0 };
+    const requests: typeof payload[] = [];
+    const result = await retryCheckpoint(async () => {
+      requests.push(payload);
+      if (requests.length === 1) throw new TypeError('Failed to fetch');
+      return { revision: 1 };
+    }, async () => {});
+    expect(requests).toEqual([payload, payload]);
+    expect(result.revision).toBe(1);
+  });
+  it('does not retry a stale claim or keep retrying an unavailable network', async () => {
+    let calls = 0;
+    await expect(retryCheckpoint(async () => { calls++; throw new Error('Stale checkpoint'); }, async () => {})).rejects.toThrow('Stale checkpoint');
+    expect(calls).toBe(1);
+    calls = 0;
+    await expect(retryCheckpoint(async () => { calls++; throw new Error('Network error'); }, async () => {})).rejects.toThrow('Network error');
+    expect(calls).toBe(3);
   });
 });
 describe('saved draft history before a run', () => {

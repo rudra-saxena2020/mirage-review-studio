@@ -28,6 +28,25 @@ afterEach(() => {
 });
 
 describe("automatic AI requests", () => {
+  it('falls through empty research to the next key and never regenerates saved notes', async () => {
+    for (const name of ['AIMLAPI_KEYS', 'BYTEZ_KEYS', 'OPENROUTER_KEYS', 'CHUTES_KEYS']) vi.stubEnv(name, '');
+    vi.stubEnv('GROQ_KEYS', 'fixture-one,fixture-two');
+    const fetchMock = vi.fn(async () => Response.json({ choices: [{ message: { content: fetchMock.mock.calls.length === 1 ? '[{}]' : '[{"summary":"Useful saved product notes"}]' } }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    let saved: { dossier: string } | null = null;
+    const chain = {
+      select: () => chain, eq: () => chain,
+      maybeSingle: async () => ({ data: saved, error: null }),
+      upsert: async (row: { dossier: string }) => { saved = row; return { error: null }; },
+    };
+    const { researchInternal } = await import('@/lib/ai.server');
+    const db = { from: () => chain } as unknown as Parameters<typeof researchInternal>[1];
+    const data = { name: 'Sample bag', brand: 'Brand', info: '' };
+    expect(await researchInternal(data, db, 'fixture-owner')).toMatchObject({ ok: true, dossier: 'Useful saved product notes' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(await researchInternal({ ...data, instructions: 'New priorities' }, db, 'fixture-owner')).toMatchObject({ ok: true, dossier: 'Useful saved product notes' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
   it("returns Bytez's explicit server failure for isolated writing recovery without resubmitting", async () => {
     vi.stubEnv("BYTEZ_KEYS", "fixture-bytez");
     const fetchMock = vi.fn(async () => new Response("unavailable", { status: 500 }));
