@@ -95,8 +95,12 @@ export const extractProducts = createServerFn({ method: "POST" })
     } catch { return { ok: false as const, error: "Could not open that page." }; }
     const prompt = `From this store page text, list every distinct product name being sold (full names, no prices). Return ONLY a JSON array of strings.\n\n${text}`;
     for (const p of providerOrder) {
-      for (const i of rotatingOrder(p, keysFor(p).length)) {
-        const r = await chat(p, i, PROVIDERS[p].model, prompt);
+      const refused = new Set<number>();
+      // A key spent on the first model can still read the page with the service's next model.
+      for (const model of PROVIDERS[p].models) for (const i of rotatingOrder(p, keysFor(p).length)) {
+        if (refused.has(i)) continue;
+        const r = await chat(p, i, model, prompt);
+        if (!r.ok && "status" in r && r.status >= 400 && r.status < 500) refused.add(i);
         if (!r.ok) continue;
         const m = r.content.match(/\[[\s\S]*\]/);
         try { const arr = JSON.parse(m?.[0] ?? "[]") as string[]; if (arr.length) return { ok: true as const, products: [...new Set(arr.map(String))].map((name) => ({ name, info: "" })) }; } catch { /* next */ }
