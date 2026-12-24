@@ -222,3 +222,8 @@ export const DRAFT_SETTINGS_SELECT = 'id,req:writing_context->req,tags:writing_c
 export function draftListSettings(row: Record<string, unknown>) {
   return Object.fromEntries(DRAFT_SETTINGS_KEYS.flatMap(key => row[key] == null ? [] : [[key, row[key]]]));
 }
+
+/** How many drafts one save may carry: each saved draft keeps a copy of its writing settings, so a large queue saves in small groups to stay within server memory. */
+export function draftSaveGroupSize(settings: object, budgetBytes = 4_000_000) {
+  return Math.min(1000, Math.max(1, Math.floor(budgetBytes / Math.max(1, JSON.stringify(settings).length))));
+}

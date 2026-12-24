@@ -17,7 +17,7 @@ import { createDraftJob, claimDraftJob, checkpointDraftJob, deleteDraftJob, save
 import { QueueEditor } from '@/components/queue-editor';
 import { isPendingQueueJob, selectedQueueJobs } from '@/lib/queue-selection';
 import { findShopProducts, listShopifyProducts } from "@/lib/shopify-catalog.functions";
-import { draftExportRows, resumedJob, type DraftJob, type CatalogProductRef } from "@/lib/drafts";
+import { draftExportRows, draftSaveGroupSize, resumedJob, type DraftJob, type CatalogProductRef } from "@/lib/drafts";
 import { CsvDownload } from "@/components/csv-download";
 import { normalizeReviewCount, reviewCountSchema } from "@/lib/direct-brief";
 import { supabase } from "@/integrations/supabase/client";
@@ -501,7 +501,8 @@ function Atelier() {
       const unfinishedSave = unsavedCheckpoint.current;
       if (unfinishedSave) await saveProgress(unfinishedSave.job, "stopped", unfinishedSave.written, unfinishedSave.remaining, unfinishedSave.drafts);
       const settings = snapshot();
-      for (let offset = 0; offset < reviews.length; offset += 1000) await saveDrafts({ data: { drafts: reviews.slice(offset, offset + 1000), settings } });
+      const group = draftSaveGroupSize(settings);
+      for (let offset = 0; offset < reviews.length; offset += group) await saveDrafts({ data: { drafts: reviews.slice(offset, offset + group), settings } });
       await queryClient.invalidateQueries({ queryKey: ["private-drafts"] }); setNote("Current drafts saved privately.");
     } catch { setNote("The drafts could not be saved. Keep this page open and try again."); }
     finally { setSaving(false); }

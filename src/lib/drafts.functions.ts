@@ -57,7 +57,8 @@ export const deleteDraftJob = createServerFn({ method: 'POST' }).middleware([req
 export const saveSessionDrafts = createServerFn({ method: 'POST' }).middleware([requireOwner])
   .inputValidator(z.object({ drafts: z.array(reviewSchema).min(1).max(1000), settings: jobSnapshotSchema }))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.from('private_drafts').upsert(data.drafts.map(r => ({ id: r.id, user_id: context.userId, product: r.product, brand: r.brand, heading: r.heading, body: r.review, draft_name: r.name, rating: r.rating, model: r.model, writing_context: json(data.settings) })), { onConflict: 'id', ignoreDuplicates: true });
+    const settings = json(data.settings);
+    const { error } = await context.supabase.from('private_drafts').upsert(data.drafts.map(r => ({ id: r.id, user_id: context.userId, product: r.product, brand: r.brand, heading: r.heading, body: r.review, draft_name: r.name, rating: r.rating, model: r.model, writing_context: settings })), { onConflict: 'id', ignoreDuplicates: true });
     if (error) fail();
     return { ok: true };
   });

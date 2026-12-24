@@ -150,3 +150,12 @@ describe('draft list size', () => {
     expect(draftListSettings({ id: 'x', req: 'Warm tone', tags: ['gift'], research: null, productContext: ['big'] })).toEqual({ req: 'Warm tone', tags: ['gift'] });
   });
 });
+
+describe('saving current drafts', () => {
+  it('saves a large queue in small groups and a small one in a single request', async () => {
+    const { draftSaveGroupSize } = await import('@/lib/drafts');
+    expect(draftSaveGroupSize({ req: 'short' })).toBe(1000);
+    expect(draftSaveGroupSize({ productContext: 'x'.repeat(480_000) })).toBe(8);
+    expect(draftSaveGroupSize({ productContext: 'x'.repeat(9_000_000) })).toBe(1);
+  });
+});
