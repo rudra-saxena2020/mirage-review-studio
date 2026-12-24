@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireOwner } from './owner-access';
-import { jobSnapshotSchema, savedJobSnapshotSchema, jobProgressSchema, reviewSchema, draftSessionFilter, resumedJob } from './drafts';
+import { jobSnapshotSchema, savedJobSnapshotSchema, jobProgressSchema, reviewSchema, draftSessionFilter, resumedJob, DRAFT_LIST_COLUMNS, DRAFT_SETTINGS_SELECT, draftListSettings } from './drafts';
 import type { Json } from '@/integrations/supabase/types';
 import { queueConfigurationSchema } from './queue-selection';
 const json = (v: object): NonNullable<Json> => JSON.parse(JSON.stringify(v));
@@ -63,14 +63,17 @@ export const saveSessionDrafts = createServerFn({ method: 'POST' }).middleware([
   });
 const filterSchema = z.object({ search: z.string().max(200).default(''), product: z.string().max(200).default(''), rating: z.number().min(0).max(5).default(0), page: z.number().int().min(0).default(0) });
 export const listDrafts = createServerFn({ method: 'POST' }).middleware([requireOwner]).inputValidator(filterSchema).handler(async ({ data, context }) => {
-  let query = context.supabase.from('private_drafts').select('*', { count: 'exact' }).order('created_at', { ascending: false }).order('id', { ascending: false });
+  let query = context.supabase.from('private_drafts').select(DRAFT_LIST_COLUMNS, { count: 'exact' }).order('created_at', { ascending: false }).order('id', { ascending: false });
   const search = data.search.replace(/[(),%.\\]/g, ' ').trim();
   if (search) query = query.or(`body.ilike.%${search}%,heading.ilike.%${search}%,draft_name.ilike.%${search}%`);
   if (data.product) query = query.ilike('product', `%${data.product.replace(/[\\%_]/g, '\\$&')}%`);
   if (data.rating) query = query.eq('rating', data.rating);
   const { data: rows, count, error } = await query.range(data.page * 50, data.page * 50 + 49);
   if (error) throw new Error('Your saved drafts could not be opened.');
-  return { drafts: (rows ?? []).map(r => ({ id: r.id, product: r.product, brand: r.brand, heading: r.heading, review: r.body, name: r.draft_name, rating: Number(r.rating), model: r.model, createdAt: r.created_at, context: r.writing_context })), count: count ?? 0 };
+  const ids = (rows ?? []).map(r => r.id);
+  const settings = ids.length ? await context.supabase.from('private_drafts').select(DRAFT_SETTINGS_SELECT).in('id', ids) : { data: [] };
+  const byId = new Map((settings.data ?? []).map(row => [row.id, draftListSettings(row)]));
+  return { drafts: (rows ?? []).map(r => ({ id: r.id, product: r.product, brand: r.brand, heading: r.heading, review: r.body, name: r.draft_name, rating: Number(r.rating), model: r.model, createdAt: r.created_at, context: byId.get(r.id) ?? {} })), count: count ?? 0 };
 });
 /** Owner-only: slim saved drafts for the duplicate check before a run, read by offset so short pages never skip rows. */
 export const listDraftHistory = createServerFn({ method: 'POST' }).middleware([requireOwner]).inputValidator(z.object({ offset: z.number().int().min(0) })).handler(async ({ data, context }) => {

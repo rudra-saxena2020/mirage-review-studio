@@ -140,3 +140,13 @@ describe('draft sessions', () => {
     expect(draftSessionFilter('everything')).toBeNull();
   });
 });
+
+describe('draft list size', () => {
+  it('reads only the small settings of a draft, never every queued product', async () => {
+    const { DRAFT_LIST_COLUMNS, DRAFT_SETTINGS_SELECT, draftListSettings } = await import('@/lib/drafts');
+    expect(DRAFT_LIST_COLUMNS).not.toMatch(/\*|writing_context/);
+    expect(DRAFT_SETTINGS_SELECT).not.toMatch(/\*|writing_context(,|$)|productContext|products/);
+    expect(DRAFT_SETTINGS_SELECT).toContain('req:writing_context->req');
+    expect(draftListSettings({ id: 'x', req: 'Warm tone', tags: ['gift'], research: null, productContext: ['big'] })).toEqual({ req: 'Warm tone', tags: ['gift'] });
+  });
+});

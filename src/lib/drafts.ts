@@ -212,3 +212,13 @@ export function draftSessionFilter(key: string): { jobId: string; from?: string;
   const range = { from: start.toISOString(), to: new Date(start.getTime() + 86_400_000).toISOString() };
   return jobId ? { jobId, ...range } : range;
 }
+
+/** Columns for draft lists. The saved settings of a draft hold every queued product's notes (hundreds of kB), so lists read only the small settings and never the whole column. */
+export const DRAFT_LIST_COLUMNS = 'id,product,brand,heading,body,draft_name,rating,model,created_at' as const;
+export const DRAFT_SETTINGS_KEYS = ['req', 'tags', 'st', 'banned', 'perProduct', 'research', 'source'] as const;
+/** Read for one page of ids only: the database unpacks the whole settings of every row it touches. */
+export const DRAFT_SETTINGS_SELECT = 'id,req:writing_context->req,tags:writing_context->tags,st:writing_context->st,banned:writing_context->banned,perProduct:writing_context->perProduct,research:writing_context->research,source:writing_context->source' as const;
+/** The small settings of a listed draft, without empty entries. */
+export function draftListSettings(row: Record<string, unknown>) {
+  return Object.fromEntries(DRAFT_SETTINGS_KEYS.flatMap(key => row[key] == null ? [] : [[key, row[key]]]));
+}

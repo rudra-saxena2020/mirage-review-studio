@@ -1,6 +1,7 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { requireOwnerClient } from "../supabase";
+import { DRAFT_LIST_COLUMNS } from "../../drafts";
 
 export default defineTool({
   name: "list_drafts",
@@ -18,7 +19,7 @@ export default defineTool({
     const supabase = await requireOwnerClient(ctx);
     let query = supabase
       .from("private_drafts")
-      .select("*", { count: "exact" })
+      .select(DRAFT_LIST_COLUMNS, { count: "exact" })
       .order("created_at", { ascending: false })
       .order("id", { ascending: false });
     const term = search.replace(/[(),%.\\]/g, " ").trim();
