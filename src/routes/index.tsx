@@ -150,6 +150,9 @@ function Atelier() {
   const stop = useRef(false);
   const [queue, setQueue] = useState<Job[]>(() => savedWorkspace.jobs.map(resumedJob));
   const [saving, setSaving] = useState(false);
+  const [showQuickStop, setShowQuickStop] = useState(false);
+  const [quickStopping, setQuickStopping] = useState(false);
+  const quickSaveStarted = useRef(false);
   const unsavedCheckpoint = useRef<{ job: Job; state: Job["state"]; written: number; remaining: { product: string; rating: number }[]; drafts: Review[]; checkpointId: string } | null>(null);
   const foregroundClaim = useRef<{ jobId: string; token: string; revision: number } | null>(null);
   const queueRef = useRef(queue);
@@ -168,6 +171,21 @@ function Atelier() {
   }, [savedWorkspace, busy, saving]);
 
   useEffect(() => { getKeyCounts().then(setKeyCounts).catch(() => setKeyCounts(null)); }, []);
+
+  // Wait for the active wave to checkpoint before retrying or saving visible drafts.
+  useEffect(() => {
+    if (!quickStopping || busy || saving || quickSaveStarted.current) return;
+    quickSaveStarted.current = true;
+    void saveCurrentDrafts().then(saved => {
+      if (saved) setNote('Writing stopped. Completed drafts are saved privately; unfinished queues can be resumed.');
+    }).finally(() => { setQuickStopping(false); quickSaveStarted.current = false; });
+  }, [quickStopping, busy, saving]);
+
+  function quickStopAndSave() {
+    stop.current = true;
+    setQuickStopping(true);
+    if (busy) setProgress('Stopping after the current requests settle and saving completed drafts…');
+  }
   useEffect(() => {
     const s = localStorage.getItem("rudra-brief");
     if (s) { const o = JSON.parse(s); if (o.req) setReq(o.req); if (o.tags) setTags(o.tags); if (o.pkg) setPkg(o.pkg); if (o.banned) setBanned(o.banned); }
@@ -455,7 +473,7 @@ function Atelier() {
   }
 
   async function generate() {
-    if (busy || saving) return;
+    if (busy || saving || quickStopping) return;
     if (queueRef.current.some(isPendingQueueJob) && !selectedQueueJobs(queueRef.current, 'foreground').length) {
       setNote('Select a waiting queue to write now.'); return;
     }
@@ -466,6 +484,7 @@ function Atelier() {
     if (unfinishedSave) await saveProgress(unfinishedSave.job, "stopped", unfinishedSave.written, unfinishedSave.remaining, unfinishedSave.drafts);
     setProgress("Checking saved drafts for duplicates…");
     const restored = await loadDraftHistory(offset => history({ data: { offset } }));
+    if (stop.current) return;
     setProgress("");
     const run = newGenerationRun(restored);
     acceptedRef.current = run.duplicatePool;
@@ -478,6 +497,7 @@ function Atelier() {
     }
     let complete = true;
     for (const j of jobs) {
+      if (stop.current) { complete = false; break; }
       const ok = await runJob(j);
       if (!ok) { complete = false; break; }
     }
@@ -508,7 +528,8 @@ function Atelier() {
       const group = draftSaveGroupSize(settings);
       for (let offset = 0; offset < reviews.length; offset += group) await saveDrafts({ data: { drafts: reviews.slice(offset, offset + group), settings } });
       await queryClient.invalidateQueries({ queryKey: ["private-drafts"] }); setNote("Current drafts saved privately.");
-    } catch { setNote("The drafts could not be saved. Keep this page open and try again."); }
+      return true;
+    } catch { setNote("The drafts could not be saved. Keep this page open and try again."); return false; }
     finally { setSaving(false); }
   }
 
@@ -539,7 +560,7 @@ function Atelier() {
   const foregroundJobs = selectedQueueJobs(queue, 'foreground');
   const foregroundTotal = foregroundJobs.reduce((sum, job) => sum + job.products.length * job.perProduct, 0);
   const foregroundDrafts = pendingCount ? foregroundTotal : total;
-  const queueLocked = saving || !!busy;
+  const queueLocked = saving || !!busy || quickStopping;
   const researched = products.filter((p) => selected.includes(p.name) && p.state === "done").length;
   const avg = reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0;
   const shown = products.filter((p) => p.name.toLowerCase().includes(filter.toLowerCase()));
@@ -553,7 +574,9 @@ function Atelier() {
           <span className="h-4 w-px bg-border" />
           <span className="eyebrow">Review Atelier</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2"><Button asChild variant="ghost"><Link to="/drafts">Saved drafts</Link></Button><Button asChild variant="ghost"><Link to="/keys">Keys</Link></Button><Button variant="ghost" onClick={() => supabase.auth.signOut()}>Sign out</Button><span className="made-by">Made by <b>Rudra</b></span></div>
+        <div className="flex flex-wrap items-center gap-2"><Button asChild variant="ghost"><Link to="/drafts">Saved drafts</Link></Button><Button asChild variant="ghost"><Link to="/keys">Keys</Link></Button><Button variant="ghost" onClick={() => supabase.auth.signOut()}>Sign out</Button><button type="button" className="made-by" aria-expanded={showQuickStop} aria-controls="rudra-quick-stop" onClick={() => setShowQuickStop(value => !value)}>Made by <b>Rudra</b></button>
+          {showQuickStop && <Button id="rudra-quick-stop" variant="destructive" disabled={quickStopping || saving} onClick={quickStopAndSave}>{quickStopping ? 'Stopping and saving…' : 'Stop all queues & save drafts'}</Button>}
+        </div>
       </header>
 
       <section className="px-6 pb-12 pt-16 md:px-14">
