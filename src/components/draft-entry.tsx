@@ -4,7 +4,7 @@ export function DraftEntry({ draft, children }: { draft: Review; children?: Reac
   return <article className="draft-entry">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <span className="draft-stars" aria-label={`${draft.rating} out of 5 stars`}>{'★'.repeat(Math.floor(draft.rating))}{draft.rating % 1 ? '½' : ''}</span>
-      <span className="text-xs text-muted-foreground">AI-generated draft · Private</span>
+      <span className="text-xs text-muted-foreground">AI-generated writing sample · Private</span>
     </div>
     {draft.heading && <h3 className="draft-title mt-6">{draft.heading}</h3>}
     <p className="draft-body mt-5 whitespace-pre-wrap">{draft.review}</p>

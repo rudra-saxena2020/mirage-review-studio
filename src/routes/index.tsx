@@ -584,6 +584,7 @@ function Atelier() {
         <h1 className="mt-5 max-w-4xl font-display text-5xl leading-[1.02] md:text-[5.5rem]">
           Mirage Review <em className="text-mirage">Atelier</em>
         </h1>
+        <p className="mt-6 max-w-3xl text-sm text-muted-foreground">AI-generated writing samples for private internal reference only. Names and purchase stories are fictional, not customer feedback. Do not publish as customer reviews.</p>
         <ol className="flow-rail mt-12">
           {["Source products", "Rudra researches", "Your brief & tags", "Rudra writes"].map((t, i) => (
             <li key={t} className={stage > i ? "is-on" : ""}><span>0{i + 1}</span>{t}</li>

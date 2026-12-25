@@ -79,6 +79,8 @@ const CSV_HEADERS = [
   "purchase_date",
   "reference",
   "customer_consent",
+  "provenance",
+  "visibility",
 ] as const;
 
 export function toProductHandle(product: string): string {
@@ -181,6 +183,8 @@ export function draftCsvRows(reviews: ExportableReview[], _now = new Date(), cat
       purchase_date: "",
       reference: "",
       customer_consent: "",
+      provenance: "AI-generated writing sample",
+      visibility: "Private internal reference — not a customer testimonial",
     };
   });
 }

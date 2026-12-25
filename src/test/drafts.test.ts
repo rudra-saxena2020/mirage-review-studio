@@ -71,8 +71,8 @@ describe('private draft rules', () => {
     ]);
     expect(csv).toBe(
       [
-        'product_handle,product_id,rating,title,review,reviewer_name,channel,purchase_date,reference,customer_consent',
-        ',,5,Great Product!,"This draft has a comma, and ""quotes"".",John Smith,,,,',
+        'product_handle,product_id,rating,title,review,reviewer_name,channel,purchase_date,reference,customer_consent,provenance,visibility',
+        ',,5,Great Product!,"This draft has a comma, and ""quotes"".",John Smith,,,,,AI-generated writing sample,Private internal reference — not a customer testimonial',
       ].join('\r\n'),
     );
   });
@@ -83,6 +83,8 @@ describe('private draft rules', () => {
     expect(row?.purchase_date).toBe('');
     expect(row?.reference).toBe('');
     expect(row?.customer_consent).toBe('');
+    expect(row?.provenance).toBe('AI-generated writing sample');
+    expect(row?.visibility).toBe('Private internal reference — not a customer testimonial');
   });
   it('matches Shopify product_id and product_handle accurately and separates drafts by product', () => {
     const catalog = [

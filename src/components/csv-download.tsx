@@ -29,7 +29,7 @@ export function CsvDownload({ reviews, loadCatalog, label, perProduct = false, l
       name: productCsvFilename(group.product),
       csv: draftExportCsv(group.reviews, now, catalog),
     })) : [{ name: groups.length === 1 ? productCsvFilename(groups[0]?.product ?? '') : 'Mirage products.csv', csv: draftExportCsv(snapshot, now, catalog) }]);
-    setNote(unmatched.length ? `No store product matched: ${unmatched.slice(0, 6).join(', ')}${unmatched.length > 6 ? ` and ${unmatched.length - 6} more` : ''}. Their rows have a blank product address and ID, so add the real address before using the file.` : '');
+    setNote(unmatched.length ? `No store product matched: ${unmatched.slice(0, 6).join(', ')}${unmatched.length > 6 ? ` and ${unmatched.length - 6} more` : ''}. Their rows have a blank product address and ID. All writing samples are retained for private reference; no product address is guessed.` : '');
   }
   function cancel() {
     request.current?.abort();
@@ -53,7 +53,7 @@ export function CsvDownload({ reviews, loadCatalog, label, perProduct = false, l
       if (!controller.signal.aborted && !snapshot.length) setError('The drafts could not be loaded. Please try again.');
       else if (!controller.signal.aborted) {
         buildFiles(snapshot, []);
-        setNote('Product matching is unavailable right now. Your CSV is ready with blank product addresses and IDs; try again, or add the real addresses before using the file.');
+        setNote('Product matching is unavailable right now. All writing samples are retained for private reference with blank product addresses and IDs; no product address is guessed.');
       }
     } finally {
       if (request.current === controller) { request.current = null; setPreparing(false); }
@@ -66,6 +66,7 @@ export function CsvDownload({ reviews, loadCatalog, label, perProduct = false, l
     {files.length > 0 && <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/95 p-5">
       <section role="dialog" aria-modal="true" aria-label="CSV ready" className="max-h-[85vh] w-full max-w-lg overflow-auto border border-border bg-card p-6">
         <div className="mb-5 flex items-center justify-between gap-4"><h2 className="font-display text-2xl">CSV ready</h2><Button variant="ghost" size="icon" aria-label="Close CSV download" title="Close" onClick={() => setFiles([])}><X /></Button></div>
+        <p className="mb-4 text-sm text-muted-foreground">AI-generated writing samples for private internal reference only. Names and purchase stories are fictional, not customer feedback. Do not publish as customer reviews. Every row includes its AI-generated origin and private-use label.</p>
         {note && <p className="mb-4 text-sm text-muted-foreground">{note}</p>}
         <div className="space-y-3">{files.map((file, index) => <div key={`${index}-${file.name}`} className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
           <span className="min-w-0 flex-1 break-all text-sm">{file.name}</span>
