@@ -277,13 +277,17 @@ function Atelier() {
 
   async function arrangeQueue(jobs: Job[]) {
     if (saving || busy) return;
+    const previousJobs = queueRef.current;
     setSaving(true);
+    queueRef.current = jobs; setQueue([...jobs]);
     try {
+      // A workspace refresh must not put old ticks back while this save settles.
+      await queryClient.cancelQueries({ queryKey: ['private-workspace'] });
       await configureQueue({ data: jobs.map(job => ({ id: job.id, selected: job.runSelected !== false })) });
-      queueRef.current = jobs; setQueue([...jobs]);
-      await queryClient.invalidateQueries({ queryKey: ['private-workspace'] });
+      queryClient.setQueryData<typeof savedWorkspace>(['private-workspace'], workspace => workspace ? { ...workspace, jobs: jobs.map(job => ({ ...job, runSelected: job.runSelected !== false })) } : workspace);
       setNote('Queue order and selection saved.');
     } catch (failure) {
+      queueRef.current = previousJobs; setQueue([...previousJobs]);
       setNote(failure instanceof Error ? failure.message : 'Queue changes could not be saved.');
       await queryClient.invalidateQueries({ queryKey: ['private-workspace'] });
     } finally { setSaving(false); }
