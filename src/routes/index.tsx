@@ -17,7 +17,7 @@ import { createDraftJob, claimDraftJob, checkpointDraftJob, deleteDraftJob, save
 import { QueueEditor } from '@/components/queue-editor';
 import { isPendingQueueJob, selectedQueueJobs } from '@/lib/queue-selection';
 import { findShopProducts, listShopifyProducts } from "@/lib/shopify-catalog.functions";
-import { draftExportRows, draftSaveGroupSize, resumedJob, type DraftJob, type CatalogProductRef } from "@/lib/drafts";
+import { draftExportRows, draftSaveGroupSize, matchCatalogProduct, mergeCatalogProducts, resumedJob, type DraftJob, type CatalogProductRef } from "@/lib/drafts";
 import { CsvDownload } from "@/components/csv-download";
 import { normalizeReviewCount, reviewCountSchema } from "@/lib/direct-brief";
 import { supabase } from "@/integrations/supabase/client";
@@ -546,13 +546,16 @@ function Atelier() {
     const localRefs: CatalogProductRef[] = products
       .filter((p) => p.shopifyId != null || p.handle)
       .map((p, idx) => ({ id: p.shopifyId ?? idx + 1, externalId: p.shopifyId ?? null, title: p.name, handle: p.handle ?? "" }));
+    let known = localRefs;
     try {
       const saved = await findProducts({ data: { names } });
-      const remote = saved.saved ? saved.products : (await loadCatalog()).products;
-      return [...remote, ...localRefs];
-    } catch {
-      return localRefs;
-    }
+      known = mergeCatalogProducts(saved.products, localRefs);
+    } catch { /* try Shopify directly if the saved product list is unavailable */ }
+    if (names.every((name) => matchCatalogProduct(name, known))) return known;
+    try {
+      const remote = await loadCatalog();
+      return mergeCatalogProducts(known, remote.products);
+    } catch { return known; }
   }
 
   const total = selected.length * perProduct;

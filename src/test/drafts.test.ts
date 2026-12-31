@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertOwner, draftCsvRows, draftExportCsv, draftExportRows, groupDraftsByProduct, jobSnapshotSchema, savedJobSnapshotSchema, resumedJob, reviewSchema, productCsvFilename, productLookupKeys } from '@/lib/drafts';
+import { assertOwner, draftCsvRows, draftExportCsv, draftExportRows, groupDraftsByProduct, jobSnapshotSchema, savedJobSnapshotSchema, resumedJob, reviewSchema, productCsvFilename, productLookupKeys, mergeCatalogProducts } from '@/lib/drafts';
 
 const snapshot = {
   id: '821226f0-38bc-4a55-b3b3-cda0788a8000', brand: 'Jacquemus', products: ['Le Chiquito Mini Bag'],
@@ -120,6 +120,19 @@ describe('private draft rules', () => {
       titleKeys: ['jacquemus le grande bambino black gold', 'le grande bambino black gold', 'grande bambino black gold', 'bambino black gold'],
       handle: 'jacquemus-le-grande-bambino-black-gold',
     });
+  });
+  it('merges a live catalog product over a handle-only local reference without duplicating it', () => {
+    const local = { id: 3, externalId: null, title: 'Le Bambino', handle: 'le-bambino' };
+    const live = { id: 155, externalId: 155, title: 'Le Bambino', handle: 'le-bambino' };
+    const merged = mergeCatalogProducts([local], [live]);
+    expect(merged).toEqual([live]);
+    const row = draftCsvRows([{ ...review, product: 'Le Bambino' }], new Date(), merged)[0];
+    expect(row).toMatchObject({ product_handle: 'le-bambino', product_id: '155' });
+  });
+  it('never exports a local database ID as a Shopify product ID', () => {
+    const catalog = [{ id: 3, externalId: null, title: 'Le Bambino', handle: 'le-bambino' }];
+    const row = draftCsvRows([{ ...review, product: 'Le Bambino' }], new Date(), catalog)[0];
+    expect(row).toMatchObject({ product_handle: 'le-bambino', product_id: '' });
   });
 });
 

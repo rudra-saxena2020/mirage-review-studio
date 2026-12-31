@@ -133,6 +133,22 @@ export function matchCatalogProduct(productName: string, catalog: CatalogProduct
   return suffixMatches.length === 1 ? suffixMatches[0] : undefined;
 }
 
+/** Merge saved, live, and locally supplied product refs without duplicate handles confusing exact matching. */
+export function mergeCatalogProducts(...catalogs: CatalogProductRef[][]): CatalogProductRef[] {
+  const merged = new Map<string, CatalogProductRef>();
+  for (const product of catalogs.flat()) {
+    const handle = product.handle.trim().toLowerCase();
+    const key = handle
+      ? `handle:${handle}`
+      : product.externalId != null
+        ? `id:${product.externalId}`
+        : `local:${product.id}`;
+    const existing = merged.get(key);
+    if (!existing || (existing.externalId == null && product.externalId != null)) merged.set(key, product);
+  }
+  return [...merged.values()];
+}
+
 export function groupDraftsByProduct(reviews: ExportableReview[]) {
   const groups = new Map<string, ExportableReview[]>();
   for (const r of reviews) {
@@ -173,7 +189,7 @@ export function draftCsvRows(reviews: ExportableReview[], _now = new Date(), cat
       review: r.review,
       rating: r.rating,
       reviewer_name: r.name,
-      product_id: matched ? String(matched.externalId ?? matched.id) : "",
+      product_id: matched?.externalId == null ? "" : String(matched.externalId),
       // Never guess an address from the name: stores often use different ones (e.g. "le-grand-bambino-1").
       product_handle: matched?.handle ?? "",
       // Generated drafts have no real purchase, contact channel or customer consent.

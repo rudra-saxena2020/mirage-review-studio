@@ -1,1 +1,2 @@
 - [Replit runtime setup](runtime-setup.md) — keep Node for app scripts; installing the Bun module can replace Node in the active environment.
+- [Review import source](review-import-source.md) — the user says the uploaded reviews are genuine customer submissions; missing provenance fields must come from real records.

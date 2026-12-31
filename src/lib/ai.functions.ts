@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { parseDirectPlan, type DirectPlan } from "@/lib/direct-brief";
 import { requireOwner } from "@/lib/owner-access";
 import { productTitleKey } from "@/lib/drafts";
-import { keyLimitFromResponse, type KeyLimit } from "@/lib/key-limits";
+import { keyLimitFromResponse } from "@/lib/key-limits";
 import { VPS_WRITING_BATCH, writingMaxTokens } from "@/lib/writing-wave";
 
 export { PROVIDERS } from './ai-providers';
@@ -138,22 +138,22 @@ Follow explicit requests within the count limits. perProduct is an integer from 
     catch { return { ok: false as const, error: "Rudra couldn't understand that instruction. Try a more specific request." }; }
   });
 
-/** Asks every saved key for its current allowance with a one-token request. Returns no key, service or model names. */
+/** Checks every saved key/model allowance with a one-token request. Returns labels, never keys. */
 export const getKeyLimits = createServerFn({ method: "POST" }).middleware([requireOwner]).handler(async () => {
   const { keysFor, providerOrder, loadSavedKeys } = await import("./ai.server");
   await loadSavedKeys();
   // CPU generation is not a token-allowance probe.
-  const slots = providerOrder.filter((p) => p !== 'vps').flatMap((p) => keysFor(p).map((key) => ({ p, key })));
-  const keys: KeyLimit[] = await Promise.all(slots.map(async ({ p, key }) => {
+  const slots = providerOrder.filter((p) => p !== 'vps').flatMap((p) => PROVIDERS[p].models.flatMap((model) => keysFor(p).map((key, keyIndex) => ({ p, key, keyIndex, model }))));
+  const keys = await Promise.all(slots.map(async ({ p, key, keyIndex, model }) => {
     try {
       const res = await fetch(PROVIDERS[p].url, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-        body: JSON.stringify({ model: PROVIDERS[p].model, max_tokens: 1, messages: [{ role: "user", content: "hi" }] }),
+        body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: "user", content: "hi" }] }),
         signal: AbortSignal.timeout(12_000),
       });
-      return keyLimitFromResponse(res.status, res.headers, await res.text());
-    } catch { return keyLimitFromResponse(0, new Headers(), ""); }
+      return { ...keyLimitFromResponse(res.status, res.headers, await res.text()), provider: PROVIDERS[p].label, model, keyNumber: keyIndex + 1 };
+    } catch { return { ...keyLimitFromResponse(0, new Headers(), ""), provider: PROVIDERS[p].label, model, keyNumber: keyIndex + 1 }; }
   }));
   return { keys };
 });

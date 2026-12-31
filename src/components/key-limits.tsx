@@ -9,7 +9,7 @@ const wait = (seconds: number | null) => seconds === null ? "soon" : seconds >= 
 /** On-demand allowance of each saved key, numbered only: no service or model names. */
 export function KeyLimits() {
   const check = useMutation({ mutationFn: useServerFn(getKeyLimits) });
-  const keys = (check.data?.keys ?? []).map((key, index) => ({ ...key, number: index + 1 }));
+  const keys = check.data?.keys ?? [];
   const working = keys.filter((key) => key.state !== "unavailable");
   const broken = keys.length - working.length;
   return (
@@ -22,8 +22,8 @@ export function KeyLimits() {
       {check.data && (
         <ul className="mt-3 space-y-2">
           {working.map((key) => (
-            <li key={key.number} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-border pb-2 text-sm">
-              <span>Key {key.number}</span>
+            <li key={`${key.provider}-${key.model}-${key.keyNumber}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-border pb-2 text-sm">
+              <span className="break-all">{key.provider} · key {key.keyNumber} · {key.model}</span>
               <span className={key.state === "ready" ? "text-foreground" : "text-muted-foreground"}>{key.state === "ready" ? "Ready" : `Resting · ready in ${wait(key.readyInSeconds)}`}</span>
               <span className="col-span-2 text-[11px] text-muted-foreground">
                 {key.requestsLimit === null && key.tokensPerMinute === null ? "This key does not report its limits." : `${n(key.requestsLeft)} of ${n(key.requestsLimit)} requests left today · ${n(key.tokensLeft)} of ${n(key.tokensPerMinute)} tokens left this minute`}

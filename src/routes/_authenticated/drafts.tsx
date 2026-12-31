@@ -7,7 +7,7 @@ import { Download, Pencil, Trash2, ArrowLeft, ArrowRight, Save, X, RefreshCw } f
 import { draftsQuery, sessionsQuery } from '@/lib/draft-queries';
 import { deleteDraft, getSessionDrafts, updateDraft } from '@/lib/drafts.functions';
 import { findShopProducts, listShopifyProducts } from '@/lib/shopify-catalog.functions';
-import { draftExportRows, type CatalogProductRef } from '@/lib/drafts';
+import { draftExportRows, matchCatalogProduct, mergeCatalogProducts, type CatalogProductRef } from '@/lib/drafts';
 import { CsvDownload } from '@/components/csv-download';
 import type { Review } from '@/lib/reviews';
 import { DraftEntry } from '@/components/draft-entry';
@@ -44,8 +44,16 @@ function Library() {
   const loadCatalog = useServerFn(listShopifyProducts);
   const findProducts = useServerFn(findShopProducts);
   async function fetchShopifyCatalog(names: string[]): Promise<CatalogProductRef[]> {
-    const saved = await findProducts({ data: { names } });
-    return saved.saved ? saved.products : (await loadCatalog()).products;
+    let known: CatalogProductRef[] = [];
+    try {
+      const saved = await findProducts({ data: { names } });
+      known = saved.products;
+    } catch { /* try Shopify directly if the saved product list is unavailable */ }
+    if (names.every((name) => matchCatalogProduct(name, known))) return known;
+    try {
+      const live = await loadCatalog();
+      return mergeCatalogProducts(known, live.products);
+    } catch { return known; }
   }
   async function save() {
     if (!editing) return;
