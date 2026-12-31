@@ -77,8 +77,8 @@ export function paceWritingSlot(slot: WritingSlot, readyInMs: number, now = Date
   slot.availableAt = Math.max(slot.availableAt ?? 0, now + readyInMs);
 }
 
-/** Longest single wait for a cooling key; covers per-minute and short daily resets without holding the queue indefinitely. */
-export const MAX_WRITING_WAIT_MS = 15 * 60_000;
+/** Keep a foreground run from blocking for more than a minute when every key is cooling down. */
+export const MAX_WRITING_WAIT_MS = 60_000;
 
 /** Wait only when no usable slot remains, until the earliest key reset (bounded, cancellable with Stop). */
 export async function waitForWritingSlot(
@@ -91,9 +91,10 @@ export async function waitForWritingSlot(
     if (!live.length) return false;
     const delay = Math.min(...live.map(slot => Math.max(0, (slot.availableAt ?? 0) - now())));
     if (!delay) return true;
-    if (now() >= deadline) return false;
-    waiting(Math.ceil(delay / 1000));
-    await sleep(Math.min(1000, delay, deadline - now()));
+    const remainingWait = deadline - now();
+    if (remainingWait <= 0) return false;
+    waiting(Math.ceil(Math.min(delay, remainingWait) / 1000));
+    await sleep(Math.min(1000, delay, remainingWait));
   }
   return false;
 }

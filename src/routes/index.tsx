@@ -405,9 +405,9 @@ function Atelier() {
           await Promise.race([vps.flight, new Promise<void>((resolve) => setTimeout(resolve, 1000))]);
           continue;
         }
-        const readySlot = await waitForWritingSlot(slots, () => stop.current, seconds => setProgress(`Every key is at its limit — Rudra resumes automatically in ${seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`}`));
+        const readySlot = await waitForWritingSlot(slots, () => stop.current, seconds => setProgress(`Every key is at its limit — continuing if one becomes ready within ${seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`}`));
         if (!readySlot) {
-          if (!stop.current && slots.some((s) => !s.dead)) setNote("Writing paused after waiting 15 minutes for a key to become ready — your keys have likely used their daily allowance. Your progress is saved; resume later or add keys from more accounts.");
+          if (!stop.current && slots.some((s) => !s.dead)) setNote("Writing paused because no key became ready within 1 minute. Your progress is saved; resume later or add another provider key.");
           break;
         }
         continue;
