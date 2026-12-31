@@ -1,0 +1,44 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "CLc0pao7wX9Zvbrh0-EVd"
+uri = "file://generated-artifacts/product-id-repair/identified-reviews-part-1.csv"
+type = "table"
+title = "Product IDs wale reviews — part 1"
+description = "500 original review rows; product ID aur handle dono present hain. Channel/consent blank fields unchanged hain."
+logical_id = "0d76d42a-d13f-481e-b8e1-d87ed1276b34"
+content_hash = "sha256:ca1b2f85f6d19432d2374df4fb7b02d0af4c926f7ed583b577544914690a9fc6"
+size = 181834
+mtime_ms = 1798701130974
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:83d67e64-9a57-4ce6-824b-b4d7129a851d/0d76d42a-d13f-481e-b8e1-d87ed1276b34/7bdee882-c976-4945-a7fe-bc717f91ef78"
+storage_version_token = "1798701139369306"
+content_type = "text/csv"
+
+[[outputs]]
+id = "MvA3w4dtehX4junvmSkok"
+uri = "file://generated-artifacts/product-id-repair/identified-reviews-part-2.csv"
+type = "table"
+title = "Product IDs wale reviews — part 2"
+description = "450 original review rows; product ID aur handle dono present hain. Channel/consent blank fields unchanged hain."
+logical_id = "a4eeab74-98b4-4392-8aee-a0ba26afb64a"
+content_hash = "sha256:c41d37d3d5e39de1c22783f424b53dc775107000087b7a429a00d1396b220825"
+size = 192984
+mtime_ms = 1798701130977
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:83d67e64-9a57-4ce6-824b-b4d7129a851d/a4eeab74-98b4-4392-8aee-a0ba26afb64a/fa4d6cd5-34f7-40ce-8862-4fab14816a98"
+storage_version_token = "1798701140623408"
+content_type = "text/csv"
+
+[[outputs]]
+id = "F3Q4QRq4KSkpWv2DWPkVz"
+uri = "file://generated-artifacts/product-id-repair/unmapped-reviews-need-product-id.csv"
+type = "table"
+title = "1,050 reviews — product mapping needed"
+description = "Original rows preserved as-is. Product IDs/handles blank hain; inhe guess karke nahi bhara."
+logical_id = "312a5328-c36d-4bd7-a7e4-c76d7d3d2051"
+content_hash = "sha256:083724795c9b7209d9f4ced869db75eea32f8bf87ef1ead3aa710023ef10120d"
+size = 376930
+mtime_ms = 1798701130985
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:83d67e64-9a57-4ce6-824b-b4d7129a851d/312a5328-c36d-4bd7-a7e4-c76d7d3d2051/09fe8f5c-ceb9-48c5-834e-018e77a2ef28"
+storage_version_token = "1798701141956672"
+content_type = "text/csv"
