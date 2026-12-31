@@ -94,3 +94,33 @@ export const findShopProducts = createServerFn({ method: 'POST' })
     for (const result of results) add(result.data);
     return { saved: true, products: [...found.values()] };
   });
+
+/** Owner-only search for an explicit product choice during private draft CSV export. */
+export const searchSavedShopProducts = createServerFn({ method: 'POST' })
+  .middleware([requireOwner])
+  .inputValidator((d: { query: string }) => ({
+    query: String(d?.query ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 100),
+  }))
+  .handler(async ({ data, context }) => {
+    if (data.query.length < 2) return { products: [] as CatalogProductRef[] };
+    const escaped = data.query.replace(/[\\%_*]/g, '\\$&');
+    const pattern = `%${escaped}%`;
+    const search = (column: 'title' | 'handle') => context.supabase
+      .from('shop_products')
+      .select('shopify_id,title,handle')
+      .ilike(column, pattern)
+      .order('title', { ascending: true })
+      .limit(20);
+    const [byTitle, byHandle] = await Promise.all([search('title'), search('handle')]);
+    if (byTitle.error || byHandle.error) throw new Error('Saved store products could not be searched.');
+    const found = new Map<number, CatalogProductRef>();
+    for (const row of [...(byTitle.data ?? []), ...(byHandle.data ?? [])]) {
+      found.set(row.shopify_id, {
+        id: row.shopify_id,
+        externalId: row.shopify_id,
+        title: row.title,
+        handle: row.handle,
+      });
+    }
+    return { products: [...found.values()].slice(0, 30) };
+  });

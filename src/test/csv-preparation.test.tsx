@@ -4,10 +4,18 @@ import { CsvDownload } from '@/components/csv-download';
 import { loadCsvCatalog } from '@/lib/csv-preparation';
 import type { CatalogProductRef } from '@/lib/drafts';
 
+vi.mock('@/lib/file-download', () => ({ deliverCsv: vi.fn(async () => {}) }));
+import { deliverCsv } from '@/lib/file-download';
+
 const review = { id: '821226f0-38bc-4a55-b3b3-cda0788a8001', product: 'Le Chiquito Mini Bag', brand: 'Jacquemus', rating: 5, heading: 'Private sample', review: 'Private draft text.', name: 'Customer', model: 'test' };
 const catalog = [{ id: 11, externalId: 9001, title: review.product, handle: 'le-chiquito-mini-bag' }];
 
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
+  window.localStorage.removeItem('mirage.private-draft-product-mappings.v1');
+});
 
 describe('CSV preparation recovery', () => {
   it('returns matched product identifiers when catalog loading succeeds', async () => {
@@ -52,6 +60,34 @@ describe('CSV preparation recovery', () => {
     render(<CsvDownload reviews={[review]} loadCatalog={async () => { throw new Error('Offline'); }} label="Download CSV" />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Download CSV' })); });
     expect(screen.getByRole('button', { name: /^Download$/ })).toBeEnabled();
+  });
+
+  it('lets the owner pick a saved Shopify product for an unmatched AI draft', async () => {
+    const savedProduct = { id: 22, externalId: 9002, title: 'Saved Shopify title', handle: 'saved-product-handle' };
+    const searchCatalog = vi.fn().mockResolvedValue([savedProduct]);
+    const loadCatalog = vi.fn(async (names: string[]) => names.includes(savedProduct.handle) ? [savedProduct] : []);
+    render(<CsvDownload
+      reviews={[{ ...review, product: 'AI wording that does not match' }]}
+      loadCatalog={loadCatalog}
+      searchCatalog={searchCatalog}
+      label="Download CSV"
+    />);
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    expect(await screen.findByRole('dialog', { name: 'Match draft products' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByRole('button', { name: /Saved Shopify title/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Saved Shopify title/ }));
+    expect(await screen.findByRole('dialog', { name: 'CSV ready' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Download$/ }));
+    expect(deliverCsv).toHaveBeenCalledWith(expect.stringContaining('saved-product-handle,9002'), 'AI wording that does not match.csv');
+    fireEvent.click(screen.getByRole('button', { name: 'Close CSV download' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    expect(await screen.findByRole('dialog', { name: 'CSV ready' })).toBeInTheDocument();
+    expect(searchCatalog).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Download$/ }));
+    expect(deliverCsv).toHaveBeenCalledTimes(2);
+    expect(deliverCsv).toHaveBeenLastCalledWith(expect.stringContaining('saved-product-handle,9002'), 'AI wording that does not match.csv');
   });
 
   it('ignores a cancelled request even when its catalog arrives after a new preparation', async () => {

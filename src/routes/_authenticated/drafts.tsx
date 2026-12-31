@@ -6,8 +6,8 @@ import * as XLSX from 'xlsx';
 import { Download, Pencil, Trash2, ArrowLeft, ArrowRight, Save, X, RefreshCw } from 'lucide-react';
 import { draftsQuery, sessionsQuery } from '@/lib/draft-queries';
 import { deleteDraft, getSessionDrafts, updateDraft } from '@/lib/drafts.functions';
-import { findShopProducts, listShopifyProducts } from '@/lib/shopify-catalog.functions';
-import { draftExportRows, matchCatalogProduct, mergeCatalogProducts, type CatalogProductRef } from '@/lib/drafts';
+import { findShopProducts, searchSavedShopProducts } from '@/lib/shopify-catalog.functions';
+import { draftExportRows, type CatalogProductRef } from '@/lib/drafts';
 import { CsvDownload } from '@/components/csv-download';
 import type { Review } from '@/lib/reviews';
 import { DraftEntry } from '@/components/draft-entry';
@@ -41,19 +41,13 @@ function Library() {
   const client = useQueryClient();
   const update = useServerFn(updateDraft);
   const remove = useServerFn(deleteDraft);
-  const loadCatalog = useServerFn(listShopifyProducts);
   const findProducts = useServerFn(findShopProducts);
+  const searchProducts = useServerFn(searchSavedShopProducts);
   async function fetchShopifyCatalog(names: string[]): Promise<CatalogProductRef[]> {
-    let known: CatalogProductRef[] = [];
-    try {
-      const saved = await findProducts({ data: { names } });
-      known = saved.products;
-    } catch { /* try Shopify directly if the saved product list is unavailable */ }
-    if (names.every((name) => matchCatalogProduct(name, known))) return known;
-    try {
-      const live = await loadCatalog();
-      return mergeCatalogProducts(known, live.products);
-    } catch { return known; }
+    return (await findProducts({ data: { names } })).products;
+  }
+  async function searchSavedCatalog(query: string): Promise<CatalogProductRef[]> {
+    return (await searchProducts({ data: { query } })).products;
   }
   async function save() {
     if (!editing) return;
@@ -78,7 +72,7 @@ function Library() {
     <header className="topbar flex-wrap gap-3"><Link to="/" className="wordmark">MIRAGE</Link><div className="flex gap-3"><Button asChild variant="ghost"><Link to="/"><ArrowLeft />Atelier</Link></Button><Button variant="ghost" onClick={() => supabase.auth.signOut()}>Sign out</Button></div></header>
     <main className="mx-auto max-w-5xl px-6 py-12 md:px-12">
       <p className="eyebrow">Private · Made by Rudra</p><h1 className="mt-4 font-display text-4xl">Draft library</h1>
-      <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5"><p className="text-sm text-muted-foreground">{data.count} AI-generated drafts</p><div className="flex flex-wrap gap-2"><CsvDownload reviews={data.drafts.filter(r => selected.includes(r.id))} loadCatalog={fetchShopifyCatalog} label={`Export CSV (${selected.length})`} /><CsvDownload reviews={data.drafts.filter(r => selected.includes(r.id))} loadCatalog={fetchShopifyCatalog} label="CSV per product" perProduct /><Button variant="outline" disabled={!selected.length} onClick={exportSelected}><Download />Export Excel ({selected.length})</Button></div></div>
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5"><p className="text-sm text-muted-foreground">{data.count} AI-generated drafts</p><div className="flex flex-wrap gap-2"><CsvDownload reviews={data.drafts.filter(r => selected.includes(r.id))} loadCatalog={fetchShopifyCatalog} searchCatalog={searchSavedCatalog} label={`Export CSV (${selected.length})`} /><CsvDownload reviews={data.drafts.filter(r => selected.includes(r.id))} loadCatalog={fetchShopifyCatalog} searchCatalog={searchSavedCatalog} label="CSV per product" perProduct /><Button variant="outline" disabled={!selected.length} onClick={exportSelected}><Download />Export Excel ({selected.length})</Button></div></div>
       <section aria-label="Sessions" className="border-b border-border py-8">
         <div className="flex items-center justify-between gap-3"><h2 className="font-display text-2xl">Sessions</h2><Button variant="ghost" size="icon" title="Refresh saved drafts" aria-label="Refresh saved drafts" disabled={fetchingDrafts || fetchingSessions} onClick={() => { void client.invalidateQueries({ queryKey: ['private-drafts'] }).catch(() => setNote('Saved drafts could not refresh. Please try again.')); }}><RefreshCw className={fetchingDrafts || fetchingSessions ? 'motion-safe:animate-spin' : ''} /></Button></div>
         <p className="mt-1 text-sm text-muted-foreground">Each day of writing, newest first. A long run shows one entry per day. Download a day in one tap.</p>
@@ -90,8 +84,8 @@ function Library() {
             <p className="mt-1 truncate text-xs text-muted-foreground">{s.queueRun ? 'Queue run · saved this day' : 'Saved that day'} · {s.products.join(', ')}{s.productCount > s.products.length ? ` and ${s.productCount - s.products.length} more` : ''}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <CsvDownload reviews={[]} loadReviews={async () => (await loadSession({ data: { key: s.key } })).drafts} loadCatalog={fetchShopifyCatalog} label="Download CSV" />
-            <CsvDownload reviews={[]} loadReviews={async () => (await loadSession({ data: { key: s.key } })).drafts} loadCatalog={fetchShopifyCatalog} label="CSV per product" perProduct />
+            <CsvDownload reviews={[]} loadReviews={async () => (await loadSession({ data: { key: s.key } })).drafts} loadCatalog={fetchShopifyCatalog} searchCatalog={searchSavedCatalog} label="Download CSV" />
+            <CsvDownload reviews={[]} loadReviews={async () => (await loadSession({ data: { key: s.key } })).drafts} loadCatalog={fetchShopifyCatalog} searchCatalog={searchSavedCatalog} label="CSV per product" perProduct />
           </div>
         </li>)}</ul>
       </section>

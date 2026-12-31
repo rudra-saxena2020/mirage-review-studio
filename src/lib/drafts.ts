@@ -181,9 +181,14 @@ function csvCell(value: string | number | null | undefined): string {
   return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
 }
 
-export function draftCsvRows(reviews: ExportableReview[], _now = new Date(), catalog: CatalogProductRef[] = []) {
+export function draftCsvRows(
+  reviews: ExportableReview[],
+  _now = new Date(),
+  catalog: CatalogProductRef[] = [],
+  productMappings: Record<string, CatalogProductRef> = {},
+) {
   return reviews.map((r) => {
-    const matched = matchCatalogProduct(r.product, catalog);
+    const matched = productMappings[r.product] ?? productMappings[productTitleKey(r.product)] ?? matchCatalogProduct(r.product, catalog);
     return {
       title: r.heading,
       review: r.review,
@@ -205,8 +210,9 @@ export function draftExportCsv(
   reviews: ExportableReview[],
   now = new Date(),
   catalog: CatalogProductRef[] = [],
+  productMappings: Record<string, CatalogProductRef> = {},
 ): string {
-  const rows = draftCsvRows(reviews, now, catalog);
+  const rows = draftCsvRows(reviews, now, catalog, productMappings);
   return [CSV_HEADERS.join(","), ...rows.map((row) => CSV_HEADERS.map((col) => csvCell(row[col])).join(","))].join(
     "\r\n",
   );

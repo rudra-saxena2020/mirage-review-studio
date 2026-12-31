@@ -16,8 +16,8 @@ import { workspaceQuery } from "@/lib/draft-queries";
 import { createDraftJob, claimDraftJob, checkpointDraftJob, deleteDraftJob, saveSessionDrafts, listDraftHistory, configureDraftQueue } from "@/lib/drafts.functions";
 import { QueueEditor } from '@/components/queue-editor';
 import { isPendingQueueJob, selectedQueueJobs } from '@/lib/queue-selection';
-import { findShopProducts, listShopifyProducts } from "@/lib/shopify-catalog.functions";
-import { draftExportRows, draftSaveGroupSize, matchCatalogProduct, mergeCatalogProducts, resumedJob, type DraftJob, type CatalogProductRef } from "@/lib/drafts";
+import { findShopProducts, searchSavedShopProducts } from "@/lib/shopify-catalog.functions";
+import { draftExportRows, draftSaveGroupSize, resumedJob, type DraftJob, type CatalogProductRef } from "@/lib/drafts";
 import { CsvDownload } from "@/components/csv-download";
 import { normalizeReviewCount, reviewCountSchema } from "@/lib/direct-brief";
 import { supabase } from "@/integrations/supabase/client";
@@ -540,22 +540,13 @@ function Atelier() {
     XLSX.writeFile(wb, `mirage-private-drafts-${reviews.length}.xlsx`);
   }
 
-  const loadCatalog = useServerFn(listShopifyProducts);
   const findProducts = useServerFn(findShopProducts);
+  const searchProducts = useServerFn(searchSavedShopProducts);
   async function fetchShopifyCatalog(names: string[]): Promise<CatalogProductRef[]> {
-    const localRefs: CatalogProductRef[] = products
-      .filter((p) => p.shopifyId != null || p.handle)
-      .map((p, idx) => ({ id: p.shopifyId ?? idx + 1, externalId: p.shopifyId ?? null, title: p.name, handle: p.handle ?? "" }));
-    let known = localRefs;
-    try {
-      const saved = await findProducts({ data: { names } });
-      known = mergeCatalogProducts(saved.products, localRefs);
-    } catch { /* try Shopify directly if the saved product list is unavailable */ }
-    if (names.every((name) => matchCatalogProduct(name, known))) return known;
-    try {
-      const remote = await loadCatalog();
-      return mergeCatalogProducts(known, remote.products);
-    } catch { return known; }
+    return (await findProducts({ data: { names } })).products;
+  }
+  async function searchSavedCatalog(query: string): Promise<CatalogProductRef[]> {
+    return (await searchProducts({ data: { query } })).products;
   }
 
   const total = selected.length * perProduct;
@@ -726,8 +717,8 @@ function Atelier() {
             <div className="flex flex-wrap items-center gap-4">
               {reviews.length > 0 && !busy && <button className="link-under text-sm" onClick={() => { resultsRef.current = []; setReviews([]); }}>Clear</button>}
               <Button variant="outline" disabled={!reviews.length || saving || !!busy} onClick={saveCurrentDrafts}>{saving ? "Saving…" : "Save current drafts"}</Button>
-              <CsvDownload reviews={reviews} loadCatalog={fetchShopifyCatalog} label="Download CSV" />
-              <CsvDownload reviews={reviews} loadCatalog={fetchShopifyCatalog} label="CSV per product" perProduct />
+              <CsvDownload reviews={reviews} loadCatalog={fetchShopifyCatalog} searchCatalog={searchSavedCatalog} label="Download CSV" />
+              <CsvDownload reviews={reviews} loadCatalog={fetchShopifyCatalog} searchCatalog={searchSavedCatalog} label="CSV per product" perProduct />
               <Button variant="outline" disabled={!reviews.length} onClick={exportXlsx}>Download Excel</Button>
             </div>
           </div>

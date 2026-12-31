@@ -134,6 +134,13 @@ describe('private draft rules', () => {
     const row = draftCsvRows([{ ...review, product: 'Le Bambino' }], new Date(), catalog)[0];
     expect(row).toMatchObject({ product_handle: 'le-bambino', product_id: '' });
   });
+  it('uses an explicit saved-product choice when an AI draft name has no automatic match', () => {
+    const product = { id: 22, externalId: 9002, title: 'Saved Shopify title', handle: 'saved-product-handle' };
+    const rows = draftCsvRows([{ ...review, product: 'AI wording that does not match' }], new Date(), [], {
+      'AI wording that does not match': product,
+    });
+    expect(rows[0]).toMatchObject({ product_id: '9002', product_handle: 'saved-product-handle' });
+  });
 });
 
 import { draftSessionFilter } from '@/lib/drafts';
